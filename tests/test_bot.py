@@ -1240,6 +1240,21 @@ class AuthzScopeTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(b.alert_recipients("+" + A),
                          [OWNER_ID, self.OWN_ID, self.ALL_ID])
 
+    async def test_decision_edits_every_alert_copy(self):
+        b, state, api, wakes = self.make_scoped(
+            [{"tgid": self.ALL_ID, "scope": "all"}])
+        seed_pending(state, B, [{"hash": "h9", "device": "iPhone",
+                                 "status": "pending",
+                                 "detected_at": "2026-12-26T14:45:00Z",
+                                 "alert_messages": {str(OWNER_ID): 101,
+                                                    str(self.ALL_ID): 202}}])
+        await b.handle_update(cb_update(f"allow:{B}:h9"))
+        edits = api.methods("editMessageText")
+        edited = {(str(e["chat_id"]), e["message_id"]) for e in edits}
+        self.assertIn(str(OWNER_ID), {c for c, _ in edited})
+        self.assertIn((str(self.ALL_ID), 202), edited)
+        self.assertTrue(all("已放行" in e["text"] for e in edits))
+
     async def test_accounts_follow_saved_drag_order(self):
         b, state, api, wakes = self.make_scoped(
             [{"tgid": self.OWN_ID, "scope": "own"}])
