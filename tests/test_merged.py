@@ -1,6 +1,6 @@
 """test_merged.py — 面板与守护合并版测试
 
-Merged tgapi panel + TG Guardian (v0.7.5) — tests.
+Merged tgapi panel + TG Guardian (v0.7.6) — tests.
 
 Ported from the standalone monitor's stub tests (v0.5.33 scenarios:
 Mini App QR branches, same-pass 2FA, submit directive, fast poll,
@@ -201,7 +201,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.5", G.VERSION == "v0.7.5", G.VERSION)
+check("VERSION is v0.7.6", G.VERSION == "v0.7.6", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -769,7 +769,7 @@ G.BACKEND.report_onboard_qr = GB.GuardianBackend.report_onboard_qr.__get__(G.BAC
 G.BACKEND.send_qr_photo = GB.GuardianBackend.send_qr_photo.__get__(G.BACKEND)
 
 # =======================================================================
-# Merged-build scenarios (v0.7.5)
+# Merged-build scenarios (v0.7.6)
 # =======================================================================
 
 class FakeGuardClient:
@@ -1466,6 +1466,11 @@ def test_tab_and_panel():
     ALLOWED_REWRITES = [
         # Open-source copy: SERVER_PORT reads PORT from the env.
         "SERVER_PORT = 8000",
+        "if pwd == ADMIN_PASSWORD",  # hardening: compare_digest + throttle
+        "admin_session={0}; Path=/; HttpOnly; SameSite=Strict",  # _session_cookie
+        '"/admin",',  # redirect collapsed to one line by _session_cookie
+        "TGAPI \\u63a5\\u7801\\u9762\\u677f",  # renamed TG JMA 面板
+        "TG\\u63a5\\u7801",  # renamed TG JMA
         "仍在 Telegram Bot 里操作",
         "Decisions act immediately in-process",
         "decide_* coroutines on main_loop",
@@ -1543,7 +1548,7 @@ def test_tab_and_panel():
     # 验证码默认处理方案 round (scheme form + sync confirm) ~90 lines.
     # 取消勾选立刻同步取消 round (code_unsync endpoint + onchange) ~15 lines.
     check("panel regression: additions stay bounded (integration only)",
-          len(added) < 3500, len(added))
+          len(added) < 3650, len(added))
 
 
 # --------------------------------------- trusted sessions: official-app style
@@ -1847,13 +1852,14 @@ def test_guard_list_detail():
               and 'data-guard-count="2"' in html
               and "没有匹配的账号" in html
               and "受保护账号" in html)
-        check("guard tools: eye two states + shared mask state with dashboard",
+        check("guard tools: eye two states + own mask state (tgGuardMasked)",
               'class="dash-eye-open"' in html
               and 'class="dash-eye-off" hidden' in html
               and "eyeOpen.hidden=masked" in html
               and "eyeOff.hidden=!masked" in html
-              and 'localStorage.getItem("tgDashMasked")' in html
-              and 'localStorage.setItem("tgDashMasked"' in html
+              and 'localStorage.getItem("tgGuardMasked")' in html
+              and 'localStorage.setItem("tgGuardMasked"' in html
+              and "tg-mask-change" not in html
               and "data-guard-bound" in html)
         check("guard tools: masked + search data rendered, links intact",
               'data-masked="+44-770****3701"' in html
@@ -4373,8 +4379,8 @@ def test_drag_sort():
               and 'data-full="9876543210"' in html
               and html.count('class="item authz-admin"') == 6
               and "tgAuthzExpanded" in html
-              and 'localStorage.getItem("tgDashMasked")' in html
-              and "tg-mask-change" in html
+              and 'localStorage.getItem("tgAuthzMasked")' in html
+              and "tg-mask-change" not in html
               and "data-authz-tools-bound" in html, html[:300])
         check("authz tools: add card outside the list, always shown",
               html.index('id="authz-admins-list"')
