@@ -313,11 +313,11 @@ class GuardianBackend:
         """Send an alert to the owner and every authorized user whose
         授权 scope covers the account (phone=None: global notice,
         owner + "all"-scope). Fire-and-forget; never raises. When
-        store_message_id is given, the OWNER copy's Telegram id is
-        passed to it once the send completes (Amendment 5: the alert
-        id is stored on the event / device record so a panel-side
-        decision can edit that message to the verdict; other copies
-        keep their buttons and answer 已处理 if tapped late)."""
+        store_message_id is given, EVERY copy's (chat_id, message_id)
+        is passed to it once the send completes (Amendment 5: the ids
+        are stored on the event / device record so any decision —
+        button, panel, or countdown — edits every copy to the
+        verdict and no stale buttons remain)."""
         if not self.bot or not self.owner_id:
             log.warning("BOT_TOKEN / OWNER_ID missing, alert not sent: %s",
                         str(text)[:120])
@@ -327,9 +327,9 @@ class GuardianBackend:
                 chat_id, text,
                 custom_keyboard=keyboard) if keyboard is not None else \
                 self.bot.send_message(chat_id, text)
-            if store_message_id is not None and \
-                    str(chat_id) == str(self.owner_id):
-                self._run_capture(coro, store_message_id)
+            if store_message_id is not None:
+                self._run_capture(
+                    coro, lambda mid, cid=chat_id: store_message_id(cid, mid))
             else:
                 self._run(coro)
 
@@ -845,7 +845,7 @@ class GuardianBackend:
         (Amendment 5). Only integer ids are stored; True/False/None
         results (API answered without an id, or the send failed) are
         ignored, and the edit is then skipped silently."""
-        def _store(mid):
+        def _store(chat_id, mid):
             if not isinstance(mid, int):
                 return
             def _apply(events):
@@ -853,7 +853,13 @@ class GuardianBackend:
                             if str(c.get("id")) == str(event_id)), None)
                 if rec is None or rec.get("status") != "pending":
                     return {"result": {}}
-                rec["alert_message_id"] = mid
+                msgs = rec.get("alert_messages")
+                if not isinstance(msgs, dict):
+                    msgs = {}
+                msgs[str(chat_id)] = mid
+                rec["alert_messages"] = msgs
+                if str(chat_id) == str(self.owner_id):
+                    rec["alert_message_id"] = mid
                 return {"next": events, "result": {}}
             try:
                 gs.mutate_code_events(self.state, phone, _apply)
@@ -864,7 +870,7 @@ class GuardianBackend:
     def _store_device_msg_id(self, phone, hash_str):
         """Store a sent alert's Telegram message id on its device
         record (Amendment 5; same contract as _store_code_msg_id)."""
-        def _store(mid):
+        def _store(chat_id, mid):
             if not isinstance(mid, int):
                 return
             def _apply(pending):
@@ -872,7 +878,13 @@ class GuardianBackend:
                             if str(p.get("hash")) == str(hash_str)), None)
                 if rec is None or rec.get("status") != "pending":
                     return {"result": {}}
-                rec["alert_message_id"] = mid
+                msgs = rec.get("alert_messages")
+                if not isinstance(msgs, dict):
+                    msgs = {}
+                msgs[str(chat_id)] = mid
+                rec["alert_messages"] = msgs
+                if str(chat_id) == str(self.owner_id):
+                    rec["alert_message_id"] = mid
                 return {"next": pending, "result": {}}
             try:
                 gs.mutate_pending_list(self.state, phone, _apply)
@@ -992,22 +1004,38 @@ class GuardianBackend:
                                item.get("app"), item.get("country"), word))
         except Exception:  # noqa: BLE001
             pass
-        self._edit_device_alert(phone, item, status,
-                                item.get("alert_message_id"))
+        self._edit_device_alert(phone, item, status)
 
-    def _edit_device_alert(self, phone, item, status, msg_id):
-        """Edit the bot's new-device alert to the verdict (the
-        panel-side mirror of Bot.handle_decision's edit). Skipped
-        silently when no alert message id was stored (alerts off).
-        `item` is the pre-decision record (describe_pending fields)."""
-        if not isinstance(msg_id, int) or not self.bot or not self.owner_id:
+    def _alert_copies(self, item):
+        """[(chat_id, message_id)] for every alert copy stored on a
+        record, legacy owner-only alert_message_id included."""
+        out = []
+        msgs = item.get("alert_messages") if isinstance(item, dict) else None
+        if isinstance(msgs, dict):
+            for cid, mid in msgs.items():
+                if isinstance(mid, int):
+                    out.append((cid, mid))
+        legacy = item.get("alert_message_id") if isinstance(item, dict) else None
+        if isinstance(legacy, int) and \
+                not any(str(c) == str(self.owner_id) for c, _ in out):
+            out.append((self.owner_id, legacy))
+        return out
+
+    def _edit_device_alert(self, phone, item, status):
+        """Edit every copy of the bot's new-device alert to the
+        verdict (the panel-side mirror of Bot.handle_decision's
+        edit). Skipped silently when no alert ids were stored
+        (alerts off). `item` is the pre-decision record
+        (describe_pending fields)."""
+        if not self.bot or not self.owner_id:
             return
         verdict = {"allow": "✅ 已放行", "revoke": "⛔ 已注销",
                    "gone": "⛔ 已注销"}[status]
         label = self._label(phone)
         text = ("🚨 TG Guardian【%s】：新设备登录\n\n%s\n\n%s"
                 % (label, describe_pending(item), verdict))
-        self._run(self.bot.edit_message(self.owner_id, msg_id, text))
+        for chat_id, msg_id in self._alert_copies(item):
+            self._run(self.bot.edit_message(chat_id, msg_id, text))
 
     def report_code_decision(self, phone, event_id, status):
         """Write a code event's outcome back (local equivalent of
@@ -1044,7 +1072,6 @@ class GuardianBackend:
         else:
             keep_frozen = False
         decided_at = _iso_now()
-        msg_id = item.get("alert_message_id")
 
         def _apply(lst):
             rec = next((c for c in lst
@@ -1077,14 +1104,14 @@ class GuardianBackend:
                             % (decided_at, item.get("id"), word))
         except Exception:  # noqa: BLE001
             pass
-        self._edit_code_alert(phone, status, msg_id)
+        self._edit_code_alert(phone, status, item)
         return True
 
-    def _edit_code_alert(self, phone, status, msg_id):
-        """Edit the bot's code alert to the verdict (the panel-side
-        mirror of Bot.handle_code_decision's edit). Skipped silently
-        when no alert message id was stored (alerts off)."""
-        if not isinstance(msg_id, int) or not self.bot or not self.owner_id:
+    def _edit_code_alert(self, phone, status, item):
+        """Edit every copy of the bot's code alert to the verdict
+        (the panel-side mirror of Bot.handle_code_decision's edit).
+        Skipped silently when no alert ids were stored (alerts off)."""
+        if not self.bot or not self.owner_id:
             return
         verdict = {"allow": "✅ 已同意这次登录请求",
                    "deny_2fa": "🔒 已拒绝，监控端正在处理，过程中会再收到验证码消息忽略即可。",
@@ -1093,7 +1120,8 @@ class GuardianBackend:
         label = self._label(phone)
         text = ("⚠️ TG Guardian【%s】：有人正在请求登录验证码！\n\n%s"
                 % (label, verdict))
-        self._run(self.bot.edit_message(self.owner_id, msg_id, text))
+        for chat_id, msg_id in self._alert_copies(item):
+            self._run(self.bot.edit_message(chat_id, msg_id, text))
 
     def _sustain_after_trigger(self, phone):
         """CAS reschedule/clear of the sustain timer after a sustain:*

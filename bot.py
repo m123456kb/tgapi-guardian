@@ -1661,6 +1661,21 @@ class Bot:
             return await self.send_message(chat_id, text, False, kb)
         return await self.send_message(chat_id, text, True)
 
+    async def _edit_other_alert_copies(self, item, skip_chat_id, text):
+        """After a button decision edits the tapped copy, edit every
+        other recipient's copy of the same alert to the same verdict
+        so no stale buttons remain. Best-effort, never raises."""
+        msgs = item.get("alert_messages") if isinstance(item, dict) else None
+        if not isinstance(msgs, dict):
+            return
+        for cid, mid in msgs.items():
+            if str(cid) == str(skip_chat_id) or not isinstance(mid, int):
+                continue
+            try:
+                await self.edit_message(cid, mid, text)
+            except Exception:
+                pass
+
     # -- decision callbacks ----------------------------------------------------
     async def handle_code_decision(self, cb, kind, phone, ident):
         events = await self.store.get_code_events(phone)
@@ -1688,8 +1703,10 @@ class Bot:
                    "🚫 已拒绝，验证码已失效。" if kind == "deny_invalidate" else
                    "🔒 已拒绝，监控端正在处理，过程中会再收到验证码消息忽略即可。")
         label = await self.account_label_for(phone)
+        verdict_text = f"⚠️ TG Guardian【{label}】：有人正在请求登录验证码！\n\n{verdict}"
         await self.edit_message(chat_id, cb.get("message", {}).get("message_id"),
-                                f"⚠️ TG Guardian【{label}】：有人正在请求登录验证码！\n\n{verdict}")
+                                verdict_text)
+        await self._edit_other_alert_copies(item, chat_id, verdict_text)
         if kind == "deny_invalidate":
             await self.send_message(chat_id, "正在让验证码失效，完成后会通知你。")
         elif kind != "allow":
@@ -1714,8 +1731,10 @@ class Bot:
             else {"result": {}}))
         verdict = "✅ 已放行" if kind == "allow" else "⛔ 已注销"
         label = await self.account_label_for(phone)
+        verdict_text = f"🚨 TG Guardian【{label}】：新设备登录\n\n{describe_pending(item)}\n\n{verdict}"
         await self.edit_message(chat_id, cb.get("message", {}).get("message_id"),
-                                f"🚨 TG Guardian【{label}】：新设备登录\n\n{describe_pending(item)}\n\n{verdict}")
+                                verdict_text)
+        await self._edit_other_alert_copies(item, chat_id, verdict_text)
         if kind == "revoke":
             await self.send_message(chat_id, "正在注销该设备，监控端确认后会再通知。")
 
