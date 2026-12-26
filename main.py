@@ -1,5 +1,6 @@
 # main.py — 面板主程序：接码面板、账号管理、Mini App 与守护进程入口
 import asyncio
+import hmac
 import uuid
 import re
 import os
@@ -42,8 +43,8 @@ except OSError as _exc:
     raise SystemExit(
         "缺少 icon.png（面板图标文件，应与 main.py 同目录）：%s" % _exc)
 MANIFEST_BYTES = json.dumps({
-    "name": "TGAPI \u63a5\u7801\u9762\u677f",
-    "short_name": "TG\u63a5\u7801",
+    "name": "TG JMA \u9762\u677f",
+    "short_name": "TG JMA",
     "start_url": "/admin",
     "scope": "/",
     "display": "standalone",
@@ -557,6 +558,45 @@ file_lock = threading.RLock()
 admin_sessions = {}
 admin_sessions_lock = threading.Lock()
 
+# Password-login throttle: per-IP failure timestamps. 10 failures
+# inside 10 minutes locks that IP out until the window slides past.
+# Keyed by the last X-Forwarded-For hop (the one the platform edge
+# appended) falling back to the socket peer.
+_login_failures = {}
+_login_failures_lock = threading.Lock()
+LOGIN_FAIL_LIMIT = 10
+LOGIN_FAIL_WINDOW = 600
+
+
+def _login_throttle_wait(ip, now=None):
+    """Seconds the IP must still wait before another password try
+    (0 = allowed). Prunes expired failures as a side effect."""
+    now = time.time() if now is None else now
+    with _login_failures_lock:
+        fails = [t for t in _login_failures.get(ip, [])
+                 if now - t < LOGIN_FAIL_WINDOW]
+        if fails:
+            _login_failures[ip] = fails
+        else:
+            _login_failures.pop(ip, None)
+        if len(fails) < LOGIN_FAIL_LIMIT:
+            return 0
+        return max(1, int(LOGIN_FAIL_WINDOW - (now - fails[0])) + 1)
+
+
+def _login_record_failure(ip, now=None):
+    now = time.time() if now is None else now
+    with _login_failures_lock:
+        fails = [t for t in _login_failures.get(ip, [])
+                 if now - t < LOGIN_FAIL_WINDOW]
+        fails.append(now)
+        _login_failures[ip] = fails
+
+
+def _login_clear_failures(ip):
+    with _login_failures_lock:
+        _login_failures.pop(ip, None)
+
 
 def _mint_admin_session(tgid):
     """Mint an admin session token for tgid (0 = password login).
@@ -593,7 +633,7 @@ BANNED_EXCEPTION_NAMES = {
 COMMON_STYLE = """
 :root{color-scheme:light dark;--bg:#f5f7fb;--panel:#ffffff;--panel2:#f1f4f8;--input:#ffffff;--text:#151922;--muted:#687386;--line:#dce2ea;--accent:#3478f6;--danger:#d94b5b;--success:#1aa56b;--sidebar:#ffffff;--warn:#b26a00}
 @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#121722;--panel2:#181e2b;--input:#0e121b;--text:#f4f7fb;--muted:#9099aa;--line:#293143;--accent:#6ea8fe;--danger:#ff6b6b;--success:#48d597;--sidebar:#0e1118;--warn:#ffb454}}
-*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr}.sidebar{position:static;height:auto;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
+*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr;align-content:start}.sidebar{position:static;height:auto;align-self:start;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
 """
 GETCODE_TEMPLATE = ("""<!doctype html>
 <html lang="zh-CN">
@@ -603,7 +643,7 @@ GETCODE_TEMPLATE = ("""<!doctype html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="TG接码">
+<meta name="apple-mobile-web-app-title" content="TG JMA">
 <meta name="theme-color" content="#0b0d12">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <link rel="icon" type="image/png" href="/icon-192.png?v=3">
@@ -639,7 +679,7 @@ SIMPLE_TEMPLATE = ("""<!doctype html>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="TG接码">
+<meta name="apple-mobile-web-app-title" content="TG JMA">
 <meta name="theme-color" content="#0b0d12">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <link rel="icon" type="image/png" href="/icon-192.png?v=3">
@@ -657,7 +697,7 @@ __BODY__
 <script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
 </html>
 """)
-ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG接码"><meta name="theme-color" content="#0b0d12"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
+ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
 LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">账号登录</div><div class="panel-desc">选择 API 平台，输入手机号，然后验证 Telegram 登录验证码。</div></div></div><form method="post" action="/admin/send_code"><div class="row"><div><div class="label">手机号</div><input type="text" name="phone" required></div><div><div class="label">API 平台</div><select class="platform-select" name="platform" onchange="updatePlatformInfo(this)">__PLATFORM_OPTIONS__</select><div class="small platform-info"></div></div></div><div class="row custom-api-fields"><div><div class="label">API_ID</div><input type="text" name="api_id" value="__API_ID_VALUE__" placeholder="自定义 API_ID"></div><div><div class="label">API_HASH</div><input type="text" name="api_hash" value="__API_HASH_VALUE__" placeholder="Custom API_HASH"></div></div><div class="row"><div><div class="label">设备信息</div><select name="device_pool">__DEVICE_POOL_OPTIONS__</select></div><div><div class="label">标签</div><input type="text" name="tag" placeholder="可选"></div></div><div class="actions"><button class="primary" type="submit">发送验证码</button></div></form></section>"""
 IMPORT_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">导入会话</div><div class="panel-desc">上传 ZIP 压缩包。每个以手机号命名的文件夹中必须包含一个 .session 文件和一个包含有效 API 凭据与设备信息的 .json 文件。</div></div></div><form method="post" action="/admin/import_session" enctype="multipart/form-data"><div class="label">ZIP 压缩包</div><input type="file" name="session_file" accept=".zip" required><div class="label">标签</div><input type="text" name="tag" placeholder="可选"><div class="actions"><button class="primary" type="submit">上传并导入</button></div></form></section>"""
 ADD_ACCOUNT_CONTENT = """<div class="topbar"><div><h1>添加账号</h1><div class="subtitle">创建本地 Telethon 会话，或导入已有的会话文件夹压缩包。</div></div><div class="live"><span class="dot"></span> 服务器在线</div></div><div class="admin-grid">__LOGIN_PANEL____IMPORT_PANEL__</div>"""
@@ -1506,7 +1546,7 @@ async def ensure_client(account_id):
                                     _added_by = _account_added_by(meta)
                                     threading.Thread(
                                         target=push.send_push,
-                                        kwargs={"title": "TG接码",
+                                        kwargs={"title": "TG JMA",
                                                 "body": "{0}：收到新的登录验证码，请打开面板查看".format(_label),
                                                 "tag": "panel-code", "url": "/admin",
                                                 "_filter": (lambda sub, ab=_added_by:
@@ -1806,7 +1846,7 @@ _DISPLAY_TZINFO = ZoneInfo(DISPLAY_TZ)
 
 
 def fmt_time_taipei(value, fmt="%m-%d %H:%M"):
-    """ISO UTC string or epoch seconds -> display time in DISPLAY_TZ.
+    """ISO UTC string or epoch seconds -> display time in Asia/Taipei.
 
     Accepts an ISO timestamp (a naive value is treated as UTC) or epoch
     seconds (int/float). Returns "" for an empty value and the raw
@@ -2621,11 +2661,6 @@ if(eyeBtn)eyeBtn.addEventListener("click",function(){
   masked=!masked;
   try{localStorage.setItem("tgDashMasked",masked?"1":"0");}catch(e){}
   applyMask();
-  try{document.dispatchEvent(new CustomEvent("tg-mask-change",{detail:masked}));}catch(e){}
-});
-document.addEventListener("tg-mask-change",function(e){
-  if(!root.isConnected)return;
-  masked=!!e.detail;applyMask();
 });
 if(triBtn)triBtn.addEventListener("click",function(){expanded=!expanded;try{localStorage.setItem("tgDashExpanded",expanded?"1":"0");}catch(e){}apply();});
 if(window.__tgInitDragSort)window.__tgInitDragSort(root,{item:".dash-account",searchInput:searchInput,apply:apply,surface:"dashboard"});
@@ -2650,9 +2685,9 @@ DASH_ICON_TRI = ('<svg class="dash-tri" width="18" height="18" viewBox="0 0 24 2
 
 
 # Guard tab 受保护账号 list tools: same search / mask / expand trio as
-# the dashboard account list, sharing the tgDashMasked localStorage
-# state so both lists mask together; expand state persists separately
-# per list (tgGuardExpanded here, tgDashExpanded on the dashboard). Ships inside the list content
+# the dashboard account list; mask and expand states persist
+# per list (tgGuardMasked/tgGuardExpanded here, tgDashMasked/
+# tgDashExpanded on the dashboard, tgAuthzMasked in 授权管理). Ships inside the list content
 # (not admin_scripts) so Mini App fetch-and-swap re-executes it on the
 # fresh DOM; data-guard-bound keeps a re-run from double-binding.
 # window.__tgGuardToolsRefresh re-queries the rows and re-applies the
@@ -2669,7 +2704,7 @@ var searchInput=document.getElementById("guard-search-input");
 var emptyEl=document.getElementById("guard-search-empty");
 var expanded=false;
 var masked=false;
-try{masked=localStorage.getItem("tgDashMasked")==="1";expanded=localStorage.getItem("tgGuardExpanded")==="1";}catch(e){}
+try{masked=localStorage.getItem("tgGuardMasked")==="1";expanded=localStorage.getItem("tgGuardExpanded")==="1";}catch(e){}
 function items(){return Array.prototype.slice.call(root.querySelectorAll(".guard-account"));}
 function applyMask(){
   items().forEach(function(it){
@@ -2715,13 +2750,8 @@ if(clearBtn)clearBtn.addEventListener("click",function(){
 });
 if(eyeBtn)eyeBtn.addEventListener("click",function(){
   masked=!masked;
-  try{localStorage.setItem("tgDashMasked",masked?"1":"0");}catch(e){}
+  try{localStorage.setItem("tgGuardMasked",masked?"1":"0");}catch(e){}
   applyMask();
-  try{document.dispatchEvent(new CustomEvent("tg-mask-change",{detail:masked}));}catch(e){}
-});
-document.addEventListener("tg-mask-change",function(e){
-  if(!root.isConnected)return;
-  masked=!!e.detail;applyMask();
 });
 if(triBtn)triBtn.addEventListener("click",function(){expanded=!expanded;try{localStorage.setItem("tgGuardExpanded",expanded?"1":"0");}catch(e){}apply();});
 window.__tgGuardToolsRefresh=function(){applyMask();apply();};
@@ -2777,8 +2807,8 @@ document.addEventListener("keydown",function(e){
 
 # 授权管理 list tools: the same search / mask / expand trio as the
 # account lists, on the dashboard page below them. Masking shares
-# tgDashMasked with the account lists (and syncs live via the
-# tg-mask-change event, since both lists share the page); expand
+# its own tgAuthzMasked mask state, independent of the account
+# lists on the same page; expand
 # state persists separately (tgAuthzExpanded). Search matches the
 # full TGID (data-search) even while masked, and ignores the 5-cap.
 # The 添加授权 card sits outside the list and is never hidden.
@@ -2797,7 +2827,7 @@ var emptyEl=document.getElementById("authz-search-empty");
 var noneEl=document.getElementById("authz-none");
 var expanded=false;
 var masked=false;
-try{masked=localStorage.getItem("tgDashMasked")==="1";expanded=localStorage.getItem("tgAuthzExpanded")==="1";}catch(e){}
+try{masked=localStorage.getItem("tgAuthzMasked")==="1";expanded=localStorage.getItem("tgAuthzExpanded")==="1";}catch(e){}
 function items(){return Array.prototype.slice.call(root.querySelectorAll(".authz-admin"));}
 function applyMask(){
   items().forEach(function(it){
@@ -2843,13 +2873,8 @@ if(clearBtn)clearBtn.addEventListener("click",function(){
 });
 if(eyeBtn)eyeBtn.addEventListener("click",function(){
   masked=!masked;
-  try{localStorage.setItem("tgDashMasked",masked?"1":"0");}catch(e){}
+  try{localStorage.setItem("tgAuthzMasked",masked?"1":"0");}catch(e){}
   applyMask();
-  try{document.dispatchEvent(new CustomEvent("tg-mask-change",{detail:masked}));}catch(e){}
-});
-document.addEventListener("tg-mask-change",function(e){
-  if(!root.isConnected)return;
-  masked=!!e.detail;applyMask();
 });
 if(triBtn)triBtn.addEventListener("click",function(){expanded=!expanded;try{localStorage.setItem("tgAuthzExpanded",expanded?"1":"0");}catch(e){}apply();});
 applyMask();apply();
@@ -2858,7 +2883,7 @@ applyMask();apply();
 
 def _mask_tgid(tgid):
     """Masked TGID for the 授权管理 eye toggle: first 3 + last 4
-    (987****3210); shorter ids reveal less."""
+    (883****4292); shorter ids reveal less."""
     text = str(tgid or "")
     if len(text) > 7:
         return text[:3] + "****" + text[-4:]
@@ -3047,8 +3072,38 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         pass
 
+    def _client_ip(self):
+        xff = self.headers.get("X-Forwarded-For", "") or ""
+        hops = [h.strip() for h in xff.split(",") if h.strip()]
+        if hops:
+            return hops[-1]
+        try:
+            return self.client_address[0]
+        except Exception:
+            return "?"
+
+    def _is_https(self):
+        proto = (self.headers.get("X-Forwarded-Proto", "") or "").lower()
+        return proto.split(",")[0].strip() == "https"
+
+    def _security_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        if self._is_https():
+            self.send_header("Strict-Transport-Security",
+                             "max-age=31536000; includeSubDomains")
+
+    def _session_cookie(self, token):
+        # Secure only over HTTPS so plain-HTTP no-domain deployments
+        # (docker-compose.nodomain) can still log in.
+        secure = "; Secure" if self._is_https() else ""
+        return ("admin_session={0}; Path=/; HttpOnly{1}; "
+                "SameSite=Strict; Max-Age=2592000").format(token, secure)
+
     def _send_html(self, code, html, no_cache=True):
         self.send_response(code)
+        self._security_headers()
         self.send_header("Content-Type", "text/html; charset=utf-8")
         if no_cache:
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
@@ -3060,6 +3115,7 @@ class Handler(BaseHTTPRequestHandler):
     def _send_json(self, obj):
         data = json.dumps(obj).encode("utf-8")
         self.send_response(200)
+        self._security_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Content-Length", str(len(data)))
@@ -3071,6 +3127,7 @@ class Handler(BaseHTTPRequestHandler):
         returns 403/404 from handle_miniapp_api)."""
         data = json.dumps(obj).encode("utf-8")
         self.send_response(status)
+        self._security_headers()
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
         self.send_header("Content-Length", str(len(data)))
@@ -3079,6 +3136,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _redirect(self, url, cookie=None):
         self.send_response(302)
+        self._security_headers()
         self.send_header("Location", url)
         if cookie:
             self.send_header("Set-Cookie", cookie)
@@ -3086,6 +3144,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_file(self, data, content_type, filename):
         self.send_response(200)
+        self._security_headers()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Disposition", 'attachment; filename="{0}"'.format(filename))
         self.send_header("Content-Length", str(len(data)))
@@ -3175,6 +3234,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def _send_bytes(self, data, content_type, cache_control=None):
         self.send_response(200)
+        self._security_headers()
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         if cache_control:
@@ -3736,14 +3796,25 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             data = parse_qs(body.decode("utf-8", "ignore")) if body else {}
             files = {}
         if path == "/admin/auth":
+            ip = self._client_ip()
+            wait = _login_throttle_wait(ip)
+            if wait:
+                page = simple_page(
+                    "管理员登录",
+                    '<p>尝试次数过多，请 {0} 分钟后再试。</p>'
+                    '<div class="actions"><a class="button" '
+                    'href="/admin/login">返回</a></div>'.format(
+                        max(1, (wait + 59) // 60)))
+                self._send_html(429, page)
+                return
             pwd = get_first(data, "pwd", "")
-            if pwd == ADMIN_PASSWORD:
+            if ADMIN_PASSWORD and hmac.compare_digest(
+                    str(pwd), str(ADMIN_PASSWORD)):
+                _login_clear_failures(ip)
                 token = _mint_admin_session(0)
-                self._redirect(
-                    "/admin",
-                    "admin_session={0}; Path=/; HttpOnly; SameSite=Strict; Max-Age=2592000".format(token)
-                )
+                self._redirect("/admin", self._session_cookie(token))
             else:
+                _login_record_failure(ip)
                 page = simple_page(
                     "管理员登录",
                     '<p>密码错误。</p><div class="actions"><a class="button" href="/admin/login">返回</a></div>'
@@ -3766,10 +3837,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     user_id = checked.get("user_id")
             if user_id and _is_panel_admin(user_id):
                 token = _mint_admin_session(int(user_id))
-                self._redirect(
-                    "/admin",
-                    "admin_session={0}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000".format(token)
-                )
+                self._redirect("/admin", self._session_cookie(token))
             else:
                 if user_id:
                     deny_body = '<p>这个 Telegram 账号没有面板权限。</p><p>你的 TGID 是 {0}。</p><p>请联系主人，把这个 TGID 加进授权管理列表。</p>'.format(html_escape(str(user_id)))

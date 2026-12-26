@@ -8,7 +8,7 @@ Skip the intro, start here: [ Deployment guide (Fork / own server / AI deploymen
 
 One process does two things: a Telegram login-code panel (receive codes, manage sessions) and TG Guardian anti-login protection (watch your accounts, alert you instantly when someone logs in from elsewhere or abuses your login code, and let you approve, kick, or invalidate the code in one tap). No Cloudflare — everything runs on your own server.
 
-This is the panel edition (v0.7.5).
+This is the panel edition (v0.7.6).
 
 ## What it does
 
@@ -381,6 +381,8 @@ This is the open-source edition; it contains no real secrets or personal informa
 Beyond that the code is complete — no features removed, no backdoors; audit away.
 
 ## Security notes
+
+- **Panel login is rate-limited**: 10 wrong passwords from one IP within 10 minutes locks that IP out for 10 minutes. The session cookie is HttpOnly + SameSite=Strict (Secure over HTTPS) and responses carry security headers (frame/sniff protection, HSTS).
 
 - **Session files are your Telegram login state.** Guard `.session` files in `sessions/` carefully: never send them to anyone, commit them to Git, or upload them anywhere public. Losing one means losing the account.
 - **Don't tap "Terminate all other sessions" in Telegram.** The panel's own session is among them; terminating it cuts off monitoring and you'd have to re-authorize. Terminate only sessions you don't recognize, one by one.
