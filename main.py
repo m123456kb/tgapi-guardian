@@ -631,6 +631,51 @@ file_lock = threading.RLock()
 # revoked by _revoke_admin_sessions_of (on admin removal).
 admin_sessions = {}
 admin_sessions_lock = threading.Lock()
+ADMIN_SESSION_TTL = 2592000  # 与 cookie Max-Age 一致：30 天
+
+
+def _admin_sessions_file():
+    return os.path.join(SESSIONS_DIR, "admin_sessions.json")
+
+
+def _save_admin_sessions_locked():
+    # 部署重启不清登录状态：会话落盘到 sessions 卷（与账号会话同级
+    # 敏感，文件权限 600）。调用方须持有 admin_sessions_lock。
+    try:
+        os.makedirs(SESSIONS_DIR, exist_ok=True)
+        tmp = _admin_sessions_file() + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(admin_sessions, fh)
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, _admin_sessions_file())
+    except Exception:
+        pass
+
+
+def _load_admin_sessions():
+    try:
+        with open(_admin_sessions_file(), encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return
+    if not isinstance(data, dict):
+        return
+    now = time.time()
+    with admin_sessions_lock:
+        for token, entry in data.items():
+            if isinstance(entry, dict):
+                tgid, exp = entry.get("tgid"), entry.get("exp") or 0
+            else:
+                tgid, exp = entry, now + ADMIN_SESSION_TTL
+            try:
+                if exp > now:
+                    admin_sessions[str(token)] = {
+                        "tgid": int(tgid), "exp": float(exp)}
+            except (TypeError, ValueError):
+                continue
+
+
+_load_admin_sessions()
 
 # Password-login throttle: per-IP failure timestamps. 10 failures
 # inside 10 minutes locks that IP out until the window slides past.
@@ -678,18 +723,23 @@ def _mint_admin_session(tgid):
     does not leak sessions forever."""
     token = secrets.token_urlsafe(32)
     with admin_sessions_lock:
-        mine = [t for t, v in admin_sessions.items() if v == tgid]
+        mine = [t for t, v in admin_sessions.items()
+                if isinstance(v, dict) and v.get("tgid") == tgid]
         for t in mine[:-9]:
             admin_sessions.pop(t, None)
-        admin_sessions[token] = tgid
+        admin_sessions[token] = {"tgid": tgid,
+                                 "exp": time.time() + ADMIN_SESSION_TTL}
+        _save_admin_sessions_locked()
     return token
 
 
 def _revoke_admin_sessions_of(tgid):
     """Drop every live admin session belonging to tgid (on removal)."""
     with admin_sessions_lock:
-        for t in [t for t, v in admin_sessions.items() if v == tgid]:
+        for t in [t for t, v in admin_sessions.items()
+                  if isinstance(v, dict) and v.get("tgid") == tgid]:
             admin_sessions.pop(t, None)
+        _save_admin_sessions_locked()
 ACCOUNT_STATUS_CACHE = {}
 ACCOUNT_STATUS_TTL = 30
 PHONE_DETECT_JOB = {"running": False, "announce": False, "total": 0, "done": 0, "changed": 0, "current": ""}
@@ -772,7 +822,7 @@ __BODY__
 </html>
 """)
 ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
-LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">账号登录</div><div class="panel-desc">选择 API 平台，输入手机号，然后验证 Telegram 登录验证码。</div></div></div><form method="post" action="/admin/send_code"><div class="row"><div><div class="label">手机号</div><input type="text" name="phone" required></div><div><div class="label">API 平台</div><select class="platform-select" name="platform" onchange="updatePlatformInfo(this)">__PLATFORM_OPTIONS__</select><div class="small platform-info"></div></div></div><div class="row custom-api-fields"><div><div class="label">API_ID</div><input type="text" name="api_id" value="__API_ID_VALUE__" placeholder="自定义 API_ID"></div><div><div class="label">API_HASH</div><input type="text" name="api_hash" value="__API_HASH_VALUE__" placeholder="Custom API_HASH"></div></div><div class="row"><div><div class="label">设备信息</div><select name="device_pool">__DEVICE_POOL_OPTIONS__</select></div><div><div class="label">标签</div><input type="text" name="tag" placeholder="可选"></div></div><div class="actions"><button class="primary" type="submit">发送验证码</button></div></form></section>"""
+LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">账号登录</div><div class="panel-desc">选择 API 平台，输入手机号，然后验证 Telegram 登录验证码。</div></div></div><form method="post" action="/admin/send_code"><div class="row"><div><div class="label">手机号</div><input type="text" name="phone" required></div><div><div class="label">API 平台</div><select class="platform-select" name="platform" onchange="updatePlatformInfo(this)">__PLATFORM_OPTIONS__</select><div class="small platform-info"></div></div></div><div class="row custom-api-fields"><div><div class="label">API_ID</div><input type="text" name="api_id" value="__API_ID_VALUE__" placeholder="自定义 API_ID"></div><div><div class="label">API_HASH</div><input type="text" name="api_hash" value="__API_HASH_VALUE__" placeholder="Custom API_HASH"></div></div>__API_NOTE__<div class="row"><div><div class="label">设备信息</div><select name="device_pool">__DEVICE_POOL_OPTIONS__</select></div><div><div class="label">标签</div><input type="text" name="tag" placeholder="可选"></div></div><div class="actions"><button class="primary" type="submit">发送验证码</button></div></form></section>"""
 IMPORT_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">导入会话</div><div class="panel-desc">上传 ZIP 压缩包。每个以手机号命名的文件夹中必须包含一个 .session 文件和一个包含有效 API 凭据与设备信息的 .json 文件。</div></div></div><form method="post" action="/admin/import_session" enctype="multipart/form-data"><div class="label">ZIP 压缩包</div><input type="file" name="session_file" accept=".zip" required><div class="label">标签</div><input type="text" name="tag" placeholder="可选"><div class="actions"><button class="primary" type="submit">上传并导入</button></div></form></section>"""
 ADD_ACCOUNT_CONTENT = """<div class="topbar"><div><h1>添加账号</h1><div class="subtitle">创建本地 Telethon 会话，或导入已有的会话文件夹压缩包。</div></div><div class="live"><span class="dot"></span> 服务器在线</div></div><div class="admin-grid">__LOGIN_PANEL____IMPORT_PANEL__</div>"""
 COPY_SCRIPT = """<script>
@@ -1195,6 +1245,16 @@ def parse_credentials_with_platform(platform_raw, api_id_raw, api_hash_raw):
     if api_id_raw or api_hash_raw:
         return None, None, platform, "API_ID 和 API_HASH 必须同时为空或同时填写。"
     if platform == "custom":
+        # 配置了自定义 API 时留空默认使用机器主人的 API（数值不回填
+        # 给授权用户）；没配置才要求填写。
+        settings = load_settings()
+        if (settings.get("platform") == "custom"
+                and settings.get("api_id") and settings.get("api_hash")):
+            try:
+                return (int(settings["api_id"]),
+                        str(settings["api_hash"]), platform, None)
+            except (TypeError, ValueError):
+                pass
         return None, None, platform, "自定义平台必须填写 API_ID 和 API_HASH。"
     api_id, api_hash = PLATFORM_API[platform]
     return api_id, api_hash, platform, None
@@ -2435,7 +2495,8 @@ window.submitAdminForm=function(f){if(!send(f,null))f.submit();};   // 代替 fo
 TG_MINIAPP_SCRIPT = """<script>(function(){
 try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}
 function tgUpdateBack(){var tg=window.Telegram&&Telegram.WebApp;if(!tg||!tg.BackButton)return;try{var p=parentUrl();if(p)tg.BackButton.show();else tg.BackButton.hide();}catch(e){}}
-function tgNav(u){window.__tgMiniGen=(window.__tgMiniGen||0)+1;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();}).then(function(html){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){location.assign(u);return;}cm.innerHTML=nm.innerHTML;var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn)cn.innerHTML=nn.innerHTML;document.title=doc.title;try{history.replaceState({},"",u);}catch(e){}var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}tgUpdateBack();tgHidePush();window.scrollTo(0,0);}).catch(function(){location.assign(u);});}
+function tgReauth(u){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initData;if(!d){location.assign("/app");return;}fetch("/api/panel-auth",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"init_data="+encodeURIComponent(d)}).then(function(){tgNav(u);}).catch(function(){location.assign("/app");});}
+function tgNav(u){window.__tgMiniGen=(window.__tgMiniGen||0)+1;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();}).then(function(html){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return;}location.assign(u);return;}cm.innerHTML=nm.innerHTML;var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn)cn.innerHTML=nn.innerHTML;document.title=doc.title;try{history.replaceState({},"",u);}catch(e){}var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}tgUpdateBack();tgHidePush();window.scrollTo(0,0);}).catch(function(){location.assign(u);});}
 window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();tgNav(u.href);});
 function parentUrl(){var u=new URL(location.href);var p=u.pathname.replace(/[/]+$/,"");if(p==="/admin")return null;var seg=p.split("/");var detail=seg.length>3||(p==="/admin/guard"&&u.searchParams.has("account"));if(detail){if(p==="/admin/guard")return u.origin+"/admin/guard";return u.origin+"/"+seg.slice(1,3).join("/")}return u.origin+"/admin"}
 function tgHidePush(){var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
@@ -3102,11 +3163,15 @@ def admin_scripts(extra=""):
     return scripts + PUSH_SCRIPT + GUARD_SCROLL_SCRIPT + GUARD_DECISION_SCRIPT + TG_MINIAPP_SCRIPT + extra
 
 
-def fill_platform_content(content, settings):
+def fill_platform_content(content, settings, viewer_tgid=None):
+    # 保存的自定义 API 只回填给主人/密码登录；授权用户打开添加账号页
+    # 时输入框留空，看不到主人的 API_ID/API_HASH。
     selected_platform = settings.get("platform", "desktop")
     platform_options = platform_options_html(selected_platform)
-    safe_api_id = html_escape(str(settings.get("api_id", "")), quote=True) if selected_platform == "custom" else ""
-    safe_api_hash = html_escape(str(settings.get("api_hash", "")), quote=True) if selected_platform == "custom" else ""
+    _show_api = (viewer_tgid is None or viewer_tgid == 0
+                 or viewer_tgid == _panel_owner_id())
+    safe_api_id = html_escape(str(settings.get("api_id", "")), quote=True) if selected_platform == "custom" and _show_api else ""
+    safe_api_hash = html_escape(str(settings.get("api_hash", "")), quote=True) if selected_platform == "custom" and _show_api else ""
     allowed_devices = PLATFORM_DEVICE_MAP.get(selected_platform, PLATFORM_DEVICE_MAP["custom"])
     default_dev = allowed_devices[0] if allowed_devices else "random"
     return (
@@ -3115,6 +3180,12 @@ def fill_platform_content(content, settings):
         .replace("__PLATFORM_OPTIONS__", platform_options)
         .replace("__API_ID_VALUE__", safe_api_id)
         .replace("__API_HASH_VALUE__", safe_api_hash)
+        .replace("__API_NOTE__",
+                 '<div class="small">留空则默认使用机器主人的 API'
+                 '（数值只有主人能看见）。</div>'
+                 if (settings.get("platform") == "custom"
+                     and settings.get("api_id")
+                     and settings.get("api_hash")) else "")
     )
 
 
@@ -3308,12 +3379,20 @@ class Handler(BaseHTTPRequestHandler):
         if not token:
             return False
         with admin_sessions_lock:
-            return token in admin_sessions
+            entry = admin_sessions.get(token)
+            if not isinstance(entry, dict):
+                return False
+            if entry.get("exp", 0) <= time.time():
+                admin_sessions.pop(token, None)
+                _save_admin_sessions_locked()
+                return False
+            return True
 
     def _admin_session_tgid(self):
         """TGID that owns this admin session (0 = password login)."""
         with admin_sessions_lock:
-            return admin_sessions.get(self._get_admin_session_token())
+            entry = admin_sessions.get(self._get_admin_session_token())
+            return entry.get("tgid") if isinstance(entry, dict) else None
 
     def _viewer_tgid(self):
         """Viewer identity for account-visibility filtering: 0 =
@@ -3368,14 +3447,17 @@ class Handler(BaseHTTPRequestHandler):
             if self._admin_logged_in():
                 self._redirect("/admin")
                 return
-            body = '''<form method="post" action="/admin/auth">
+            body = '''<style>html,body{height:100%;overflow:hidden}.container{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box}.card{width:100%;max-width:480px;margin:0}.actions button{width:100%;padding:16px;font-size:17px}</style><form method="post" action="/admin/auth">
 <div class="label">密码</div>
 <input type="password" name="pwd" required>
 <div class="actions">
 <button type="submit">登录</button>
 </div>
 <div id='login-err' style='color:#d94b5b'></div>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
 <script>
+(function(){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initData;if(!d)return;try{sessionStorage.setItem("tgMini","1")}catch(e){}document.querySelector('.card').style.visibility='hidden';fetch('/api/panel-auth',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:'init_data='+encodeURIComponent(d)}).then(function(r){if(r.url.slice(-6)==='/admin'){location.replace('/admin');}else{document.querySelector('.card').style.visibility='';}}).catch(function(){document.querySelector('.card').style.visibility='';});})();
+
 document.querySelector('form').addEventListener('submit',function(e){
 e.preventDefault();
 var pwd=document.querySelector('input[name=pwd]').value;
@@ -3509,6 +3591,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if token:
                 with admin_sessions_lock:
                     admin_sessions.pop(token, None)
+                    _save_admin_sessions_locked()
             self._redirect(
                 "/admin/login",
                 "admin_session=; Expires=Thu, 01 Jan 1970 00:00:00 GMT; Path=/; HttpOnly; SameSite=Strict"
@@ -3541,7 +3624,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if path == "/admin/add_account":
                 content = fill_platform_content(
                     ADD_ACCOUNT_CONTENT.replace("__LOGIN_PANEL__", LOGIN_PANEL).replace("__IMPORT_PANEL__", IMPORT_PANEL),
-                    settings
+                    settings, viewer_tgid=self._viewer_tgid()
                 )
                 self._send_html(200, admin_page("添加账号", content, scripts, "add"))
                 return
@@ -4554,7 +4637,10 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 return
             device_pool = get_first(data, "device_pool", "random")
             device = pick_device(device_pool, platform)
-            remember_credentials(platform, api_id_raw, api_hash_raw)
+            # 只有主人/密码登录添加账号时才记住 API 设置，授权用户
+            # 添加不能覆盖主人保存的自定义 API。
+            if self._viewer_tgid() in (0, _panel_owner_id()):
+                remember_credentials(platform, api_id_raw, api_hash_raw)
 
             async def _send_code():
                 tmp_base = os.path.join(SESSIONS_DIR, f"_tmp_{uuid.uuid4().hex}")
@@ -6598,6 +6684,7 @@ if __name__ == "__main__":
         try:
             guardian.CLIENT_PROVIDER = guardian_client_provider
             guardian.CREDENTIALS_PROVIDER = guardian_credentials_provider
+            guardian.DEVICE_PROVIDER = lambda pool: pick_device(pool, "custom")
             guardian.ONBOARD_SAVE = guardian_onboard_save
             guardian.REMOVE_PANEL_ACCOUNT = guardian_remove_panel_account
             guardian.PANEL_ACCOUNT_ID = guardian_panel_account_id
