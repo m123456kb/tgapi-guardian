@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.7)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.8)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -226,7 +226,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.7"
+VERSION = "v0.7.8"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -268,6 +268,7 @@ BACKEND = backend_from_env()
 # PANEL_ACCOUNT_ID: callable(phone) -> account_id | None (for tab links).
 CLIENT_PROVIDER = None
 CREDENTIALS_PROVIDER = None
+DEVICE_PROVIDER = None  # callable(pool) -> device dict | None
 ONBOARD_SAVE = None
 REMOVE_PANEL_ACCOUNT = None
 PANEL_ACCOUNT_ID = None
@@ -2663,8 +2664,21 @@ async def _ensure_onboard_client(acct: Acct) -> None:
     if acct.client is None:
         _remove_tmp_session(acct.session_name)  # 清掉旧临时会话，防死密钥 AuthKeyUnregistered
         _api_id, _api_hash = _creds(acct.phone)
+        _device = None
+        _pool = getattr(acct, "onboard_device_pool", "")
+        if _pool and DEVICE_PROVIDER is not None:
+            try:
+                _device = DEVICE_PROVIDER(_pool)
+            except Exception:
+                _device = None
+        acct.device = _device
+        _kwargs = {}
+        if _device:
+            _kwargs = {k: _device[k] for k in
+                       ("device_model", "system_version", "app_version",
+                        "lang_pack", "system_lang_code") if _device.get(k)}
         client = TelegramClient(acct.session_name, _api_id, _api_hash,
-                       proxy=tg_proxy.telethon_proxy())
+                       proxy=tg_proxy.telethon_proxy(), **_kwargs)
         client.add_event_handler(make_code_handler(acct), events.NewMessage(from_users=777000))
         await client.connect()
         acct.client = client
@@ -2724,6 +2738,7 @@ async def process_onboard(data: dict) -> None:
             pass
         _seq = item.get("submit_seq")
         acct.onboard_submit_seq = _seq if isinstance(_seq, int) else None
+        acct.onboard_device_pool = str(item.get("device_pool") or "")
         mode = str(item.get("mode", "") or "")
         if state == "choose_method":
             continue  # owner has not picked 短信/扫码 yet
