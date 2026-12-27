@@ -290,7 +290,7 @@ class GuardianBackend:
 
     def _account_exists(self, phone):
         try:
-            return any(a.get("phone") == phone
+            return any(gs.normalize_phone(a.get("phone")) == phone
                        for a in gs.get_accounts(self.state))
         except Exception:  # noqa: BLE001
             return False
@@ -589,13 +589,38 @@ class GuardianBackend:
         tombstone; the guardian then drops the panel session via
         cleanup_accounts."""
         phone = gs.normalize_phone(phone)
-        if not phone or not self._account_exists(phone):
+        if not phone:
             return False
+        if not self._account_exists(phone):
+            # 没加成功的号：还没注册进 accounts，只有 onboard 记录
+            # （和守护端一个未授权 client）。删掉 onboard 记录 +
+            # 写墓碑，守护端 cleanup 就会把 client 清掉。
+            try:
+                onboard = gs.get_onboard_list(self.state)
+                if not any(gs.normalize_phone(o.get("phone")) == phone
+                           for o in onboard if isinstance(o, dict)):
+                    return False
+
+                def _drop_onboard(lst):
+                    return {"next": [o for o in lst
+                                     if gs.normalize_phone(
+                                         (o or {}).get("phone")) != phone],
+                            "result": True}
+
+                gs.mutate_onboard_list(self.state, _drop_onboard)
+                gs.delete_account_data(self.state, phone)
+                gs.add_removed(self.state, phone)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("remove_account %s failed: %s", phone, exc)
+                return False
+            self._wake_bot("")
+            return True
         try:
             gs.delete_account_data(self.state, phone)
 
             def _drop(lst):
-                return {"next": [a for a in lst if a.get("phone") != phone],
+                return {"next": [a for a in lst
+                                 if gs.normalize_phone(a.get("phone")) != phone],
                         "result": True}
 
             gs.mutate_accounts(self.state, _drop)

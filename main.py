@@ -207,7 +207,7 @@ PANEL_ADMIN_SCOPES = ("own", "all")
 
 
 def _normalize_panel_admins(data):
-    """Normalize panel_admins.json content to [{"tgid", "scope"}].
+    """Normalize panel_admins.json content to [{"tgid", "scope", "quota"}].
 
     Legacy format (a plain list of TGIDs / numeric strings) means the
     admin could see every account, so it migrates to scope "all" and
@@ -221,10 +221,18 @@ def _normalize_panel_admins(data):
     seen = set()
     for value in data:
         scope = "all"
+        quota = 0
+        sustain = True
         if isinstance(value, dict):
             scope = str(value.get("scope", "own") or "own").strip().lower()
             if scope not in PANEL_ADMIN_SCOPES:
                 scope = "own"
+            try:
+                quota = int(value.get("quota") or 0)
+            except (TypeError, ValueError):
+                quota = 0
+            quota = max(0, min(999, quota))
+            sustain = value.get("sustain", True) is not False
             value = value.get("tgid")
         try:
             tgid = int(value)
@@ -233,13 +241,14 @@ def _normalize_panel_admins(data):
         if tgid <= 0 or tgid in seen:
             continue
         seen.add(tgid)
-        out.append({"tgid": tgid, "scope": scope})
+        out.append({"tgid": tgid, "scope": scope, "quota": quota,
+                    "sustain": sustain})
     out.sort(key=lambda e: e["tgid"])
     return out
 
 
 def _load_panel_admins():
-    """Return [{"tgid", "scope"}] for the extra panel admins.
+    """Return [{"tgid", "scope", "quota"}] for the extra panel admins.
 
     Read fresh on every call so a scope change in 授权管理 takes
     effect on the very next request, without kicking live sessions.
@@ -253,7 +262,7 @@ def _load_panel_admins():
 
 
 def _save_panel_admins(admins):
-    """Persist the admin list atomically as [{"tgid", "scope"}].
+    """Persist the admin list atomically as [{"tgid", "scope", "quota"}].
 
     Accepts the normalized dict form; bare TGIDs are treated as
     scope "all" (the legacy meaning)."""
@@ -302,6 +311,71 @@ def _panel_admin_scope(tgid):
 def _is_panel_admin(tgid):
     """True when tgid is the owner or an authorized TGID."""
     return _panel_admin_scope(tgid) is not None
+
+
+def _panel_admin_quota(tgid):
+    """Account quota for an authorized TGID (0 = unlimited).
+
+    The owner and password login are never limited; legacy entries
+    without a quota read as unlimited so nobody is cut off by the
+    upgrade."""
+    try:
+        tgid = int(tgid)
+    except (TypeError, ValueError):
+        return 0
+    if not tgid or tgid == _panel_owner_id():
+        return 0
+    for entry in _load_panel_admins():
+        if entry["tgid"] == tgid:
+            return int(entry.get("quota") or 0)
+    return 0
+
+
+def _sustain_allowed(tgid):
+    """Whether this viewer may control sustained Flood protection.
+
+    Owner/password always may; authorized users per their 权限管理
+    toggle (default on, legacy entries read as on)."""
+    try:
+        tgid = int(tgid)
+    except (TypeError, ValueError):
+        return False
+    if tgid == 0 or tgid == _panel_owner_id():
+        return True
+    for entry in _load_panel_admins():
+        if entry["tgid"] == tgid:
+            return entry.get("sustain", True) is not False
+    return False
+
+
+def _quota_used(tgid):
+    """How many panel accounts this TGID has added (added_by)."""
+    try:
+        tgid = int(tgid)
+    except (TypeError, ValueError):
+        return 0
+    if not tgid:
+        return 0
+    return sum(1 for m in list_accounts()
+               if _account_added_by(m) == tgid)
+
+
+def _quota_block(tgid, new_phones):
+    """(used, quota) when adding new_phones would exceed the quota,
+    else None. Phones already in the panel (re-login / re-import)
+    do not consume quota."""
+    quota = _panel_admin_quota(tgid)
+    if not quota:
+        return None
+    existing = {stored_phone_digits(str(m.get("phone", "") or ""))
+                for m in list_accounts()}
+    fresh = {stored_phone_digits(str(ph or "")) for ph in new_phones}
+    fresh.discard("")
+    fresh -= existing
+    used = _quota_used(tgid)
+    if used + len(fresh) > quota:
+        return used, quota
+    return None
 
 
 def _viewer_scope(viewer_tgid):
@@ -633,7 +707,7 @@ BANNED_EXCEPTION_NAMES = {
 COMMON_STYLE = """
 :root{color-scheme:light dark;--bg:#f5f7fb;--panel:#ffffff;--panel2:#f1f4f8;--input:#ffffff;--text:#151922;--muted:#687386;--line:#dce2ea;--accent:#3478f6;--danger:#d94b5b;--success:#1aa56b;--sidebar:#ffffff;--warn:#b26a00}
 @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#121722;--panel2:#181e2b;--input:#0e121b;--text:#f4f7fb;--muted:#9099aa;--line:#293143;--accent:#6ea8fe;--danger:#ff6b6b;--success:#48d597;--sidebar:#0e1118;--warn:#ffb454}}
-*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr;align-content:start}.sidebar{position:static;height:auto;align-self:start;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:start}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
+*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr;align-content:start}.sidebar{position:static;height:auto;align-self:start;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}.authz-add-form>.authz-add-tgid{grid-column:1/-1}.authz-add-form>.authz-scope{width:auto}.authz-add-form>.authz-add-btn{grid-column:1/-1;width:100%}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
 """
 GETCODE_TEMPLATE = ("""<!doctype html>
 <html lang="zh-CN">
@@ -1836,11 +1910,11 @@ def phone_folder_name(meta):
     return str((meta or {}).get("id", "account"))
 
 
-# All user-visible times render in DISPLAY_TZ (default Asia/Taipei,
-# Amendment 6): the server runs UTC, so time.localtime() showed UTC
-# times (e.g. 上次检查 12-07 14:48 while the phone said 22:50).
-# Storage stays UTC ISO strings; only DISPLAY converts, here, in
-# one place. Set DISPLAY_TZ to change it (e.g. Asia/Shanghai, UTC).
+# All user-visible times render in Asia/Taipei (Amendment 6): the
+# server runs UTC, so time.localtime() showed UTC times (e.g. 上次检查
+# 12-07 14:48 while the user's phone said 22:50). Storage stays UTC
+# ISO strings; only DISPLAY converts, here, in one place.
+# Set DISPLAY_TZ to change it (e.g. Asia/Shanghai, UTC).
 DISPLAY_TZ = os.environ.get("DISPLAY_TZ", "Asia/Taipei")
 _DISPLAY_TZINFO = ZoneInfo(DISPLAY_TZ)
 
@@ -2912,12 +2986,17 @@ def _panel_admins_html():
         scope = entry["scope"]
         own_checked = " checked" if scope == "own" else ""
         all_checked = " checked" if scope == "all" else ""
+        quota = int(entry.get("quota") or 0)
+        quota_label = ("账号配额：{0} / {1}".format(_quota_used(tgid), quota)
+                       if quota else "账号配额：不限")
+        sustain_label = ("持续Flood：可管控" if entry.get("sustain", True)
+                         else "持续Flood：不可管控")
         rows += (
             '<div class="item authz-admin" data-search="{0}">'
             '<div class="item-top"><div>'
             '<div class="item-phone authz-tgid" data-full="{0}" '
             'data-masked="{4}">{0}</div>'
-            '<div class="small">授权范围：{1}</div></div>'
+            '<div class="small">授权范围：{1} · {5} · {7}</div></div>'
             '<div class="item-actions">'
             '<button class="button" type="button" data-authz-perm="{0}" '
             'onclick="var e=document.getElementById(\'authz-perm-{0}\');'
@@ -2932,12 +3011,21 @@ def _panel_admins_html():
             '<input type="radio" name="scope" value="own"{2}><span>仅查看本人添加的账号</span></label>'
             '<label class="bulk-option" style="margin-bottom:8px">'
             '<input type="radio" name="scope" value="all"{3}><span>查看全部账号</span></label>'
+            '<div class="label" style="margin-top:12px">账号配额（能添加几个账号，0 = 不限）</div>'
+            '<input type="number" name="quota" min="0" max="999" step="1" '
+            'inputmode="numeric" value="{6}">'
+            '<input type="hidden" name="sustain_present" value="1">'
+            '<label class="bulk-option" style="margin-bottom:8px">'
+            '<input type="checkbox" name="sustain" value="1"{8}>'
+            '<span>可管控持续 Flood（开启/关闭持续保护）</span></label>'
             '<div class="actions"><button class="button primary" type="submit">保存</button>'
             '<button class="button" type="button" '
             'onclick="document.getElementById(\'authz-perm-{0}\').style.display=\'none\'">取消</button>'
             '</div></form></div></div>'
         ).format(tgid, scope_labels.get(scope, scope), own_checked,
-                 all_checked, html_escape(_mask_tgid(tgid), quote=True))
+                 all_checked, html_escape(_mask_tgid(tgid), quote=True),
+                 quota_label, quota, sustain_label,
+                 " checked" if entry.get("sustain", True) else "")
     if not rows:
         rows = ('<div class="panel" id="authz-none">'
                 '<div class="small">暂无授权用户。</div></div>')
@@ -2964,21 +3052,18 @@ def _panel_admins_html():
         + tri_button +
         '</div>'
         '<div class="panel-desc">把 TGID 加进来，对方就能在 Telegram 小程序里打开这个面板，并按授权范围查看账号：'
-        '仅查看本人添加的账号，或查看全部账号。</div></div></div>'
+        '仅查看本人添加的账号，或查看全部账号；还能给每人设账号配额，限制能添加几个账号。</div></div></div>'
         '<div id="authz-search-row" style="display:none;margin:0 0 12px">'
         '<div class="tag-form"><input type="text" id="authz-search-input" '
         'inputmode="numeric" placeholder="按 TGID 搜索" autocomplete="off">'
         '<button class="button" type="button" '
         'id="authz-search-clear">清除</button></div></div>'
-        '<div class="accounts-list" id="authz-admins-list">{0}</div>'
-        '<div class="panel" id="authz-search-empty" '
-        'style="display:none;margin-top:12px">'
-        '<div class="small">没有匹配的授权用户。</div></div>'
-        '</div>'
-        '<div class="panel" style="margin-top:12px">'
+        '<div class="panel" style="margin-bottom:12px">'
         '<div class="panel-title">添加授权</div>'
         '<form method="post" action="/admin/panel-admins/add" class="authz-add-form" style="margin-top:12px">'
-        '<input type="text" name="tgid" inputmode="numeric" placeholder="TGID，例如 123456789" required>'
+        '<input type="text" name="tgid" class="authz-add-tgid" inputmode="numeric" placeholder="TGID" required>'
+        '<input type="number" name="quota" min="0" max="999" step="1" '
+        'inputmode="numeric" placeholder="配额，0=不限" title="账号配额：能添加几个账号，0 = 不限">'
         '<div class="authz-scope">'
         '<input type="hidden" name="scope" class="authz-scope-value" value="own">'
         '<button class="button authz-scope-btn" type="button" aria-haspopup="listbox" aria-expanded="false">'
@@ -2992,7 +3077,12 @@ def _panel_admins_html():
         '<button class="authz-scope-option" type="button" role="option" data-scope="all" aria-selected="false">'
         '<span>查看全部账号</span><span class="authz-scope-check">✓</span></button>'
         '</div></div>'
-        '<button class="button primary" type="submit">添加</button></form></div>'
+        '<button class="button primary authz-add-btn" type="submit">添加</button></form></div>'
+        '<div class="accounts-list" id="authz-admins-list">{0}</div>'
+        '<div class="panel" id="authz-search-empty" '
+        'style="display:none;margin-top:12px">'
+        '<div class="small">没有匹配的授权用户。</div></div>'
+        '</div>'
     ).format(rows) + AUTHZ_TOOLS_SCRIPT + AUTHZ_SCOPE_SCRIPT
 
 def admin_scripts(extra=""):
@@ -3894,18 +3984,35 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             scope = get_first(data, "scope", "own").strip().lower()
             if scope not in PANEL_ADMIN_SCOPES:
                 scope = "own"
+            try:
+                quota = int(get_first(data, "quota", "0").strip() or 0)
+            except (TypeError, ValueError):
+                quota = 0
+            quota = max(0, min(999, quota))
+            sustain = get_first(data, "sustain", "") == "1"
+            sustain_present = get_first(data, "sustain_present", "") == "1"
             with file_lock:
                 admins = _load_panel_admins()
                 if path.endswith("/add"):
                     if tgid > 0 and tgid != _panel_owner_id():
+                        old = next((a for a in admins
+                                    if a["tgid"] == tgid), None)
                         admins = [a for a in admins if a["tgid"] != tgid]
-                        admins.append({"tgid": tgid, "scope": scope})
+                        admins.append({
+                            "tgid": tgid, "scope": scope, "quota": quota,
+                            "sustain": (sustain if sustain_present else
+                                        (old.get("sustain", True)
+                                         if old else True))})
                         _save_panel_admins(admins)
                 elif path.endswith("/scope"):
                     if tgid and any(a["tgid"] == tgid for a in admins):
                         _save_panel_admins([
                             {"tgid": a["tgid"],
-                             "scope": scope if a["tgid"] == tgid else a["scope"]}
+                             "scope": scope if a["tgid"] == tgid else a["scope"],
+                             "quota": quota if a["tgid"] == tgid
+                             else int(a.get("quota") or 0),
+                             "sustain": (sustain if a["tgid"] == tgid
+                                         else a.get("sustain", True))}
                             for a in admins])
                 elif tgid:
                     _save_panel_admins([a for a in admins if a["tgid"] != tgid])
@@ -4293,7 +4400,9 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 return
             action = get_first(data, "action", "").strip()
             err = None
-            if not phone or action not in ("on", "off"):
+            if not _sustain_allowed(self._viewer_tgid()):
+                err = "你没有持续 Flood 管控权限。"
+            elif not phone or action not in ("on", "off"):
                 err = "请求无效。"
             elif action == "off":
                 try:
@@ -4423,6 +4532,13 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             phone = normalize_phone_input(get_first(data, "phone", ""))
             if not phone:
                 self._send_html(200, message_page("错误", "缺少手机号。"))
+                return
+            block = _quota_block(self._viewer_tgid(), [phone])
+            if block:
+                self._send_html(200, message_page(
+                    "已达配额上限",
+                    "你的账号配额是 {1} 个，已添加 {0} 个，不能再添加新账号。"
+                    "删掉不用的账号，或让主人调高配额。".format(*block)))
                 return
             tag = get_first(data, "tag", "").strip()
             platform_raw = get_first(data, "platform", "")
@@ -4635,6 +4751,15 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             entries, error = build_import_entries(upload_name, file_content)
             if error:
                 self._send_html(200, message_page("错误", error))
+                return
+            block = _quota_block(
+                self._viewer_tgid(),
+                [(e.get("parsed") or {}).get("phone", "") for e in entries])
+            if block:
+                self._send_html(200, message_page(
+                    "已达配额上限",
+                    "你的账号配额是 {1} 个，已添加 {0} 个，这次导入会超出配额，"
+                    "已整批取消。删掉不用的账号，或让主人调高配额。".format(*block)))
                 return
 
             async def _import_direct():
@@ -5961,7 +6086,8 @@ def _guard_protection_status_html(acct):
     ).format(html_escape(line), html_escape(detail), _guard_status_color(cls))
 
 
-def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remove):
+def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remove,
+                               viewer_tgid=None):
     """Detail view for one guarded account: status, pending devices
     and codes, trusted sessions, flood, sustain, tag, time inputs,
     pause/resume, alerts toggle, alert log. No other account renders.
@@ -6184,7 +6310,11 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
     sustain_count = 0 if (not sustain or sustain.get("mode") == "loop") else (sustain.get("total") or 1)
     # 标题行右端放开启/关闭按钮（与标题同行对齐），下面一行
     # 间隔+次数不换行：每 [1800] 秒一次，共 [0] 次（0=循环）。
-    sustain_html = (
+    if viewer_tgid is not None and not _sustain_allowed(viewer_tgid):
+        # 没有管控权限的人直接看不到这个功能（整块不渲染）。
+        sustain_html = "" 
+    else:
+        sustain_html = (
         '<form method="post" action="/admin/guard/sustain">'
         '<input type="hidden" name="phone" value="{0}">'
         '<input type="hidden" name="action" value="{1}">'
@@ -6324,7 +6454,8 @@ def guard_page_html(account="", confirm_remove="", error="", notice="", viewer_t
     if selected is None:
         return head + note + add_html + _guard_list_html(accounts, meta_by_phone) + _guard_list_scroll_script() + _guard_list_refresh_script()
     return head + note + _guard_account_detail_html(
-        selected, meta_by_phone, len(accounts), confirm_remove)
+        selected, meta_by_phone, len(accounts), confirm_remove,
+        viewer_tgid=viewer_tgid)
 
 
 async def guardian_client_provider(phone):

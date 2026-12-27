@@ -201,7 +201,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.6", G.VERSION == "v0.7.6", G.VERSION)
+check("VERSION is v0.7.7", G.VERSION == "v0.7.7", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -1547,6 +1547,7 @@ def test_tab_and_panel():
     # legacy migration, authz search/mask/expand) added ~190 lines.
     # 验证码默认处理方案 round (scheme form + sync confirm) ~90 lines.
     # 取消勾选立刻同步取消 round (code_unsync endpoint + onchange) ~15 lines.
+    # 安全加固 round (login throttle + security headers + cookie) ~90 lines.
     check("panel regression: additions stay bounded (integration only)",
           len(added) < 3650, len(added))
 
@@ -1673,6 +1674,15 @@ def test_backend_guard_methods():
           and be.fetch_pending()["accounts"] == []
           and be.fetch_pending()["removed"] == [P])
     check("backend remove unknown account returns False", be.remove_account(P) is False)
+    # 没加成功的号：只有 onboard 记录、没注册进 accounts，也能删
+    import guardian_state as GS
+    GS.put_onboard(state, P, {"phone": P, "state": "failed"})
+    check("backend remove failed-onboard account",
+          be.remove_account(P) is True
+          and GS.get_onboard(state, P) is None
+          and P in be.fetch_pending()["removed"])
+    check("backend remove failed-onboard twice returns False",
+          be.remove_account(P) is False)
     check("backend has no rename method (Amendment 6)", not hasattr(be, "rename_account"))
     merged = open(os.path.join(MERGED_DIR, "guardian_backend.py"), encoding="utf-8").read()
     check("backend source has no /guard-rename", "/guard-rename" not in merged)
@@ -1911,6 +1921,10 @@ def test_guard_list_detail():
               and 'name="hash" value="222"' in d1 and ">退出</button>" in d1)
         check("detail P1: this device has no 退出 button",
               'name="hash" value="111"' not in d1)
+        d_no_sustain = PANEL.guard_page_html(account=P1, viewer_tgid=891)
+        check("detail: no sustain permission -> block hidden entirely",
+              "Flood 与持续保护" not in d_no_sustain
+              and "持续Flood" not in d_no_sustain)
         check("detail P1: sustain block sits above trusted sessions",
               d1.index("Flood 与持续保护") < d1.index("已信任会话")
               and d1.index("已信任会话") < d1.index("告警记录"))
@@ -2449,12 +2463,12 @@ def test_miniapp_panel():
         check("panel admins: empty when no file", PANEL._load_panel_admins() == [])
         PANEL._save_panel_admins([111, 222])
         check("panel admins: round-trip (legacy ints migrate to scope all)",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"},
-                                             {"tgid": 222, "scope": "all"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True},
+                                             {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}])
         PANEL._save_panel_admins([222, 111, 222])
         check("panel admins: dedupe + sort",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"},
-                                             {"tgid": 222, "scope": "all"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True},
+                                             {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}])
         be, state, api = _temp_backend()  # owner_id 999
         G.BACKEND = be
         check("panel admins: owner is always admin", PANEL._is_panel_admin(999) is True)
@@ -2532,7 +2546,7 @@ def test_miniapp_panel():
               'sessionStorage.setItem("tgMini","1")' in PANEL.MINIAPP_PANEL_HTML)
         html = PANEL._panel_admins_html()
         check("panel admins: dashboard 授权管理 section, no owner card, add form",
-              "授权管理" in html and "机器人主人" not in html and "999" not in html
+              "授权管理" in html and "机器人主人" not in html and 'data-search="999"' not in html
               and "111" in html and "添加授权" in html and "权限管理" in html
               and "/admin/panel-admins/add" in html
               and "/admin/panel-admins/remove" in html
@@ -2575,20 +2589,20 @@ def test_miniapp_panel():
         check("panel admins: do_POST gate redirects the logged-out to login",
               out.get("kind") == "redirect" and out.get("url") == "/admin/login", out)
         check("panel admins: gated add did not store anything",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"}, {"tgid": 222, "scope": "all"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}])
         out = _drive_post("/admin/panel-admins/add", {"tgid": "333"}, admin_tgid=111)
         check("panel admins: a TGID admin cannot add another admin (403)",
               out.get("kind") == "html" and out.get("code") == 403, out)
         check("panel admins: denied add did not store anything",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"}, {"tgid": 222, "scope": "all"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}])
         out = _drive_post("/admin/panel-admins/add", {"tgid": "333"}, admin_tgid=999)
         check("panel admins: owner can add, redirects to /admin",
               out.get("kind") == "redirect" and out.get("url") == "/admin", out)
         check("panel admins: added TGID is stored",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"}, {"tgid": 222, "scope": "all"}, {"tgid": 333, "scope": "own"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 333, "scope": "own", "quota": 0, "sustain": True}])
         out = _drive_post("/admin/panel-admins/add", {"tgid": "not-a-number"}, admin_tgid=0)
         check("panel admins: bad TGID is ignored (password login)",
-              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all"}, {"tgid": 222, "scope": "all"}, {"tgid": 333, "scope": "own"}])
+              PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 333, "scope": "own", "quota": 0, "sustain": True}])
         tok111 = PANEL._mint_admin_session(111)
         check("panel sessions: minted token belongs to the TGID",
               PANEL.admin_sessions.get(tok111) == 111)
@@ -2600,7 +2614,7 @@ def test_miniapp_panel():
         check("panel admins: remove redirects to /admin",
               out.get("kind") == "redirect" and out.get("url") == "/admin", out)
         check("panel admins: removed TGID is gone",
-              PANEL._load_panel_admins() == [{"tgid": 222, "scope": "all"}, {"tgid": 333, "scope": "own"}])
+              PANEL._load_panel_admins() == [{"tgid": 222, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 333, "scope": "own", "quota": 0, "sustain": True}])
         check("panel sessions: removal revokes the TGID sessions",
               all(v != 111 for v in PANEL.admin_sessions.values()))
     finally:
@@ -3828,7 +3842,7 @@ def test_authz_scope():
     G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
     os.environ["OWNER_ID"] = "999"
     OWNER, OWN, ALL = 999, 555, 777
-    P_OWNER, P_OWN, P_ALL = "8613800138123", "8613800138001", "8613800138002"
+    P_OWNER, P_OWN, P_ALL = "8617712341195", "8613800138001", "8613800138002"
     try:
         def _meta(aid, phone, tag, added_by):
             with open(os.path.join(panel_tmp, aid + ".session"), "wb") as fh:
@@ -3844,7 +3858,7 @@ def test_authz_scope():
         with open(PANEL.PANEL_ADMINS_PATH, "w", encoding="utf-8") as fh:
             json.dump([ALL], fh)
         check("authz: legacy panel_admins loads as all",
-              PANEL._load_panel_admins() == [{"tgid": ALL, "scope": "all"}]
+              PANEL._load_panel_admins() == [{"tgid": ALL, "scope": "all", "quota": 0, "sustain": True}]
               and PANEL._panel_admin_scope(ALL) == "all")
         PANEL._save_panel_admins([{"tgid": OWN, "scope": "own"},
                                   {"tgid": ALL, "scope": "all"}])
@@ -3857,7 +3871,7 @@ def test_authz_scope():
               and [m["id"] for m in PANEL._visible_metas(OWN, _all_metas)] == ["acc-own"]
               and PANEL._visible_metas(424242, _all_metas) == [])
         check("authz: mask format",
-              PANEL.mask_display_phone({"phone": P_OWNER}) == "+86-138****8123",
+              PANEL.mask_display_phone({"phone": P_OWNER}) == "+86-177****1195",
               PANEL.mask_display_phone({"phone": P_OWNER}))
 
         # dashboard as own-scope user: filtered list + total, no authz section
@@ -3902,7 +3916,7 @@ def test_authz_scope():
         check("authz ui: scope dropdown closed label is 权限, remove-sized box",
               'class="authz-add-form"' in body
               and ".authz-add-form{display:grid;"
-                  "grid-template-columns:minmax(0,1fr) auto" in body
+                  "grid-template-columns:1fr 1fr" in body
               and ".authz-scope{position:relative;width:76px}" in body
               and 'class="button authz-scope-btn"' in body
               and "<span>权限</span>" in body
@@ -4013,6 +4027,39 @@ def test_authz_scope():
         check("authz: scope save back to own",
               PANEL._panel_admin_scope(OWN) == "own")
         PANEL.admin_sessions.pop("tok-own", None)
+
+        # quota: add with quota, scope save keeps/updates it, block math
+        out = _drive_post("/admin/panel-admins/add",
+                          {"tgid": "891", "scope": "own", "quota": "2"})
+        check("quota: add stores quota", PANEL._panel_admin_quota(891) == 2, out)
+        out = _drive_post("/admin/panel-admins/scope",
+                          {"tgid": "891", "scope": "all", "quota": "3"})
+        check("quota: scope save updates quota + scope",
+              PANEL._panel_admin_quota(891) == 3
+              and PANEL._panel_admin_scope(891) == "all", out)
+        check("quota: legacy/no quota = unlimited",
+              PANEL._panel_admin_quota(OWN) == 0
+              and PANEL._quota_block(OWN, ["+10000000001"]) is None)
+        check("quota: normalize clamps bad quota",
+              PANEL._normalize_panel_admins(
+                  [{"tgid": 5, "scope": "own", "quota": "x"}])[0]["quota"] == 0
+              and PANEL._normalize_panel_admins(
+                  [{"tgid": 5, "scope": "own", "quota": 5000}])[0]["quota"] == 999)
+        out = _drive_post("/admin/panel-admins/scope",
+                          {"tgid": "891", "scope": "own", "quota": "3",
+                           "sustain_present": "1"})
+        check("sustain perm: unchecked toggle turns control off",
+              PANEL._sustain_allowed(891) is False
+              and PANEL._sustain_allowed(0) is True, out)
+        out = _drive_post("/admin/panel-admins/scope",
+                          {"tgid": "891", "scope": "own", "quota": "3",
+                           "sustain_present": "1", "sustain": "1"})
+        check("sustain perm: checked toggle turns control back on",
+              PANEL._sustain_allowed(891) is True, out)
+        html = PANEL._panel_admins_html()
+        check("quota: list shows quota + inputs render",
+              "账号配额：0 / 3" in html and 'name="quota"' in html
+              and "配额，0=不限" in html and "可管控持续 Flood" in html, html[:300])
 
         # added_by recorded by onboard save; re-login preserves original
         tmp_base = os.path.join(panel_tmp, "onboard-tmp")
@@ -4382,11 +4429,11 @@ def test_drag_sort():
               and 'localStorage.getItem("tgAuthzMasked")' in html
               and "tg-mask-change" not in html
               and "data-authz-tools-bound" in html, html[:300])
-        check("authz tools: add card outside the list, always shown",
-              html.index('id="authz-admins-list"')
-              < html.index('id="authz-search-empty"')
-              < html.index("添加授权")
-              and html.index("添加授权") > html.index("</div>", html.index('id="authz-search-empty"')))
+        check("authz tools: add card on top, outside the list, always shown",
+              html.index("添加授权") < html.index('id="authz-admins-list"')
+              and 'placeholder="TGID"' in html
+              and 'class="authz-add-tgid"' in html
+              and 'class="button primary authz-add-btn"' in html)
         PANEL._save_panel_admins([{"tgid": OWN, "scope": "own"}])
         html = PANEL._panel_admins_html()
         check("authz tools: no triangle at five or fewer",
@@ -4508,7 +4555,7 @@ def test_deploy_ease():
           and len(icon) == 110459, len(icon))
     main_src = open(os.path.join(MERGED_DIR, "main.py"), encoding="utf-8").read()
     check("icon: no inline base64 blob left",
-          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 6500)
+          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 6700)
     # compose + dockerfile + env example
     compose = open(os.path.join(MERGED_DIR, "docker-compose.yml"),
                    encoding="utf-8").read()

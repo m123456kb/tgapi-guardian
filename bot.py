@@ -1398,6 +1398,35 @@ class Bot:
                 continue
         return None
 
+    def panel_admin_quota(self, tgid):
+        """Account quota for an authorized TGID (0 = unlimited).
+
+        Reads panel_admins.json fresh, like panel_admin_scope. The
+        owner is never limited; legacy entries without a quota read
+        as unlimited."""
+        try:
+            want = int(tgid)
+        except (TypeError, ValueError):
+            return 0
+        if not want or self.is_owner(want):
+            return 0
+        try:
+            with open(self.panel_admins_path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+        except Exception:
+            return 0
+        if not isinstance(data, list):
+            return 0
+        for x in data:
+            if not isinstance(x, dict):
+                continue
+            try:
+                if int(x.get("tgid")) == want:
+                    return max(0, min(999, int(x.get("quota") or 0)))
+            except (TypeError, ValueError):
+                continue
+        return 0
+
     def alert_recipients(self, phone=None):
         """Bot alert recipients for an account (or a global notice
         when phone is None): the owner first, then authorized users
@@ -2554,6 +2583,14 @@ class Bot:
             if not self.phone_visible_to(sess.get("uid"), phone):
                 return 200, {"ok": False, "error": "already_registered", "detail": "无法添加这个账号"}
             # 已添加也放行重新登录（会话失效/被删时靠这个恢复），不再左右互搏
+        else:
+            quota = self.panel_admin_quota(sess.get("uid"))
+            if quota:
+                used = sum(1 for v in self._added_by_by_phone().values()
+                           if v == int(sess.get("uid") or 0))
+                if used >= quota:
+                    return 200, {"ok": False, "error": "quota_full",
+                                 "detail": "已达到账号配额上限（{0}/{1}），不能再添加新账号。删掉不用的账号，或让主人调高配额。".format(used, quota)}
         token = self.issue_miniapp_session({
             "uid": int(sess.get("uid") or self.owner_id), "exp": _now_s() + MINIAPP_SESSION_TTL_S, "phone": phone})
         onboard = await self.store.get_onboard()
