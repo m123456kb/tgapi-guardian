@@ -25,6 +25,7 @@ import base64
 import io
 import json
 import os
+import pathlib
 import shutil
 import sys
 import tempfile
@@ -201,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.7", G.VERSION == "v0.7.7", G.VERSION)
+check("VERSION is v0.7.8", G.VERSION == "v0.7.8", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -1102,19 +1103,19 @@ async def test_wakeup_via_panel_client():
     real_fetch = G.BACKEND.fetch_pending
     G.BACKEND.fetch_pending = lambda: {}
     try:
-        G._attach_guardian_handlers(acct, client, bot_id=1234567890)
+        G._attach_guardian_handlers(acct, client, bot_id=9018136267)
         kinds = [h[1].kwargs.get("from_users") for h in client.handlers]
         check("wakeup: code handler attached", 777000 in kinds, kinds)
         check("wakeup: bot wake-up handler attached to the main client",
-              1234567890 in kinds, kinds)
-        G._attach_guardian_handlers(acct, client, bot_id=1234567890)
+              9018136267 in kinds, kinds)
+        G._attach_guardian_handlers(acct, client, bot_id=9018136267)
         check("wakeup: re-attach is idempotent", len(client.handlers) == 2,
               len(client.handlers))
         wake_handler = [h for h, f in client.handlers
-                        if f.kwargs.get("from_users") == 1234567890][0]
+                        if f.kwargs.get("from_users") == 9018136267][0]
         ev = types.SimpleNamespace(
             raw_text=G.WAKEUP_MARKER + "\nallow:%s:abc123:%d" % (P, int(_time.time())),
-            sender_id=1234567890)
+            sender_id=9018136267)
         await wake_handler(ev)
         await asyncio.sleep(0.1)
         check("wakeup: directive from the bot is enqueued",
@@ -1464,8 +1465,7 @@ def test_tab_and_panel():
     # note and docstring, the sustain/probe read-only blocks, the guard
     # GET branch, admin_scripts' return): replacements, not deletions.
     ALLOWED_REWRITES = [
-        # Open-source copy: SERVER_PORT reads PORT from the env.
-        "SERVER_PORT = 8000",
+        "SERVER_PORT = 8000",  # open-source: PORT env
         "if pwd == ADMIN_PASSWORD",  # hardening: compare_digest + throttle
         "admin_session={0}; Path=/; HttpOnly; SameSite=Strict",  # _session_cookie
         '"/admin",',  # redirect collapsed to one line by _session_cookie
@@ -1521,6 +1521,10 @@ def test_tab_and_panel():
         # Deploy-ease round: inline base64 icon extracted to icon.png.
         "ICON_PNG_B64 = (",
         "ICON_PNG_BYTES = base64.b64decode(ICON_PNG_B64)",
+        # 登录页居中 round: login body gained a centering style prefix.
+        "body = '''<form method=\"post\" action=\"/admin/auth\">",
+        # 登录状态落盘 round: expiry-aware session check.
+        "return token in admin_sessions",
     ]
     bad_removed = [ln for ln in removed
                    if ln[:40] not in "\n".join(new)
@@ -1549,7 +1553,7 @@ def test_tab_and_panel():
     # 取消勾选立刻同步取消 round (code_unsync endpoint + onchange) ~15 lines.
     # 安全加固 round (login throttle + security headers + cookie) ~90 lines.
     check("panel regression: additions stay bounded (integration only)",
-          len(added) < 3650, len(added))
+          len(added) < 3800, len(added))
 
 
 # --------------------------------------- trusted sessions: official-app style
@@ -2544,6 +2548,17 @@ def test_miniapp_panel():
               'sessionStorage.getItem("tgMini")==="1"' in PANEL.NAV_BACK_SCRIPT)
         check("panel entry: /app sets the tgMini flag",
               'sessionStorage.setItem("tgMini","1")' in PANEL.MINIAPP_PANEL_HTML)
+        _bot_src = pathlib.Path("bot.py").read_text(encoding="utf-8")
+        check("miniapp device: select + pools on add page",
+              "设备类型（不选为默认）" in _bot_src
+              and "device_pool" in _bot_src)
+        check("login page: centered card + big button style",
+              "position:fixed;inset:0;display:flex;align-items:center"
+              in pathlib.Path("main.py").read_text(encoding="utf-8"))
+        check("miniapp: expired session reauths, never password page",
+              "tgReauth" in PANEL.TG_MINIAPP_SCRIPT)
+        check("login page: miniapp initData auto-auths, no password",
+              "telegram-web-app.js" in pathlib.Path("main.py").read_text(encoding="utf-8"))
         html = PANEL._panel_admins_html()
         check("panel admins: dashboard 授权管理 section, no owner card, add form",
               "授权管理" in html and "机器人主人" not in html and 'data-search="999"' not in html
@@ -2605,18 +2620,21 @@ def test_miniapp_panel():
               PANEL._load_panel_admins() == [{"tgid": 111, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 222, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 333, "scope": "own", "quota": 0, "sustain": True}])
         tok111 = PANEL._mint_admin_session(111)
         check("panel sessions: minted token belongs to the TGID",
-              PANEL.admin_sessions.get(tok111) == 111)
+              PANEL.admin_sessions.get(tok111, {}).get("tgid") == 111)
+        check("panel sessions: persisted to sessions volume",
+              tok111 in json.loads(pathlib.Path(
+                  PANEL._admin_sessions_file()).read_text()))
         for _i in range(12):
             PANEL._mint_admin_session(111)
         check("panel sessions: at most 10 live tokens per identity",
-              sum(1 for v in PANEL.admin_sessions.values() if v == 111) == 10)
+              sum(1 for v in PANEL.admin_sessions.values() if v.get("tgid") == 111) == 10)
         out = _drive_post("/admin/panel-admins/remove", {"tgid": "111"}, admin_tgid=0)
         check("panel admins: remove redirects to /admin",
               out.get("kind") == "redirect" and out.get("url") == "/admin", out)
         check("panel admins: removed TGID is gone",
               PANEL._load_panel_admins() == [{"tgid": 222, "scope": "all", "quota": 0, "sustain": True}, {"tgid": 333, "scope": "own", "quota": 0, "sustain": True}])
         check("panel sessions: removal revokes the TGID sessions",
-              all(v != 111 for v in PANEL.admin_sessions.values()))
+              all(v.get("tgid") != 111 for v in PANEL.admin_sessions.values()))
     finally:
         G.BACKEND = _real_backend
         PANEL.SESSIONS_DIR = real_sessions
@@ -4013,12 +4031,12 @@ def test_authz_scope():
               PANEL._panel_admin_scope(OWN) == "own", out)
 
         # 权限管理 save: immediate effect, live session not kicked
-        PANEL.admin_sessions["tok-own"] = OWN
+        PANEL.admin_sessions["tok-own"] = {"tgid": OWN, "exp": 9999999999}
         out = _drive_post("/admin/panel-admins/scope",
                           {"tgid": str(OWN), "scope": "all"})
         check("authz: scope save takes effect + session kept",
               PANEL._panel_admin_scope(OWN) == "all"
-              and PANEL.admin_sessions.get("tok-own") == OWN, out)
+              and PANEL.admin_sessions.get("tok-own", {}).get("tgid") == OWN, out)
         body, _h = _drive_get_as("/admin", OWN)
         check("authz: dashboard reflects new scope at once",
               'data-dash-count="7"' in body)
@@ -4056,6 +4074,23 @@ def test_authz_scope():
                            "sustain_present": "1", "sustain": "1"})
         check("sustain perm: checked toggle turns control back on",
               PANEL._sustain_allowed(891) is True, out)
+        _api_settings = {"platform": "custom", "api_id": "424242",
+                         "api_hash": "secret-hash-value"}
+        _filled_owner = PANEL.fill_platform_content(
+            PANEL.LOGIN_PANEL, _api_settings, viewer_tgid=0)
+        _filled_authz = PANEL.fill_platform_content(
+            PANEL.LOGIN_PANEL, _api_settings, viewer_tgid=891)
+        check("api visibility: owner sees saved custom API, authz does not",
+              "424242" in _filled_owner
+              and "secret-hash-value" in _filled_owner
+              and "424242" not in _filled_authz
+              and "secret-hash-value" not in _filled_authz)
+        check("api fallback: note shown only when custom API configured",
+              "留空则默认使用机器主人的 API" in _filled_authz
+              and "留空则默认使用机器主人的 API" not in
+              PANEL.fill_platform_content(PANEL.LOGIN_PANEL,
+                                          {"platform": "desktop"},
+                                          viewer_tgid=891))
         html = PANEL._panel_admins_html()
         check("quota: list shows quota + inputs render",
               "账号配额：0 / 3" in html and 'name="quota"' in html
@@ -4405,13 +4440,13 @@ def test_drag_sort():
 
         # 授权管理 trio: search / mask / expand on the admin list
         check("authz tools: tgid mask formats",
-              PANEL._mask_tgid(9876543210) == "987****3210"
+              PANEL._mask_tgid(8834714292) == "883****4292"
               and PANEL._mask_tgid(12345678) == "123****5678"
               and PANEL._mask_tgid(1234567) == "12****67"
               and PANEL._mask_tgid(12345) == "12****45"
               and PANEL._mask_tgid(123) == "****")
         PANEL._save_panel_admins(
-            [{"tgid": 9876543210, "scope": "all"}]
+            [{"tgid": 8834714292, "scope": "all"}]
             + [{"tgid": 7000000000 + i, "scope": "own"}
                for i in range(5)])
         html = PANEL._panel_admins_html()
@@ -4421,9 +4456,9 @@ def test_drag_sort():
               and 'id="authz-expand-btn"' in html
               and 'id="authz-search-input"' in html
               and "没有匹配的授权用户。" in html
-              and 'data-search="9876543210"' in html
-              and 'data-masked="987****3210"' in html
-              and 'data-full="9876543210"' in html
+              and 'data-search="8834714292"' in html
+              and 'data-masked="883****4292"' in html
+              and 'data-full="8834714292"' in html
               and html.count('class="item authz-admin"') == 6
               and "tgAuthzExpanded" in html
               and 'localStorage.getItem("tgAuthzMasked")' in html
@@ -4555,7 +4590,7 @@ def test_deploy_ease():
           and len(icon) == 110459, len(icon))
     main_src = open(os.path.join(MERGED_DIR, "main.py"), encoding="utf-8").read()
     check("icon: no inline base64 blob left",
-          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 6700)
+          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 6800)
     # compose + dockerfile + env example
     compose = open(os.path.join(MERGED_DIR, "docker-compose.yml"),
                    encoding="utf-8").read()
