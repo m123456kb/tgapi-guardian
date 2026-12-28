@@ -973,10 +973,15 @@ class GuardianBackend:
             alert_text = ("🚨 TG Guardian【%s】：新设备登录\n\n%s\n\n是你本人吗？%s"
                           % (label, describe_pending(item),
                              self._pause_note(settings)))
+        elif revoke_sec == 0:
+            alert_text = ("🚨 TG Guardian【%s】：新设备登录\n\n%s\n\n"
+                          "🚨 紧急状态（新设备倒计时 0）：已立刻自动注销。"
+                          "是你本人登录的话，去面板把新设备倒计时改回大于 0。"
+                          % (label, describe_pending(item)))
         else:
             alert_text = ("🚨 TG Guardian【%s】：新设备登录\n\n%s\n\n是你本人吗？%s 秒没回复自动注销。"
                           % (label, describe_pending(item), revoke_sec))
-        kb = {"inline_keyboard": [[
+        kb = None if (revoke_sec == 0 and not paused) else {"inline_keyboard": [[
             {"text": "✅ 是我本人",
              "callback_data": "allow:%s:%s" % (phone, item["hash"])},
             {"text": "⛔ 踢掉",
@@ -1222,9 +1227,11 @@ class GuardianBackend:
             record["triggered"] = bool(result.get("triggered"))
         if result.get("twofa_triggered") is not None:
             record["twofa_triggered"] = bool(result.get("twofa_triggered"))
+        if result.get("coalesced"):
+            record["coalesced"] = True
         flood_count = 0
         estimate_hours = 0
-        if twofa_triggered(record):
+        if twofa_triggered(record) and not record.get("coalesced"):
             flood_count = gs.append_flood_trigger(self.state, phone, record)
             estimate_hours = gs.estimate_hours_for_count(flood_count)
             frozen_ms = _ms_from_iso(record.get("frozen_at"))
@@ -1234,11 +1241,14 @@ class GuardianBackend:
                 frozen_ms + estimate_hours * 3600 * 1000)
             record["flood_count"] = flood_count
             record["estimate_hours"] = estimate_hours
-        try:
-            gs.put_code_frozen(self.state, phone, record)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("report_code_freeze failed: %s", exc)
-            return None
+        # 合并跳过的触发不计数、也不覆盖上一次真正的 Flood 记录
+        # （面板恢复估算仍以上一次触发为准），只推进持续定时器。
+        if not record.get("coalesced"):
+            try:
+                gs.put_code_frozen(self.state, phone, record)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("report_code_freeze failed: %s", exc)
+                return None
         sustain_out = None
         if str(record.get("event_id") or "").startswith("sustain:"):
             sustain_out = self._sustain_after_trigger(phone)
