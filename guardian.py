@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.8)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.9)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -226,7 +226,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.8"
+VERSION = "v0.7.9"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -415,6 +415,15 @@ class Acct:
         # Code alerts are ignored until this epoch time — set while a
         # freeze runs, because the freeze itself requests codes.
         self.suppress_until = 0.0
+        # Flood 执行窗口：期间自产的验证码/新设备不告警（hash 差集标记）
+        self.flood_depth = 0
+        self.flood_started_at = 0.0
+        self.flood_window_until = 0.0
+        self.flood_baseline_hashes = set()
+        self.flood_self_hashes = set()
+        self.flood_inflight_events = set()
+        self.flood_doing_alerted_at = 0.0
+        self._flood_lock = None
         # Code events already frozen in this process lifetime (in-memory
         # backstop: even if the state file is lost, a deny is never
         # frozen twice per run).
@@ -1121,6 +1130,51 @@ def save_account_state(phone: str, partial: dict) -> None:
     os.replace(tmp, STATE_FILE)
 
 
+FLOOD_SELF_DEVICE_GRACE_SECONDS = 180
+
+
+def _flood_window_active(acct: Acct) -> bool:
+    return (getattr(acct, "flood_depth", 0) > 0
+            or time.time() < getattr(acct, "flood_window_until", 0.0))
+
+
+def _begin_flood_window(acct: Acct) -> None:
+    if getattr(acct, "flood_depth", 0) == 0:
+        state = load_account_state(acct.phone)
+        acct.flood_baseline_hashes = (
+            set((state.get("sessions") or {}).keys())
+            | set((state.get("pending") or {}).keys()))
+        acct.flood_self_hashes = set()
+        acct.flood_started_at = time.time()
+    acct.flood_depth = getattr(acct, "flood_depth", 0) + 1
+    # 自产验证码从 Flood 一开始就抑制（含免验证码路径期间的竞态）
+    acct.suppress_until = max(acct.suppress_until,
+                              time.time() + FREEZE_SUPPRESS_SECONDS)
+
+
+def _end_flood_window(acct: Acct) -> None:
+    acct.flood_depth = max(0, getattr(acct, "flood_depth", 0) - 1)
+    if acct.flood_depth == 0:
+        # 宽限期：半登录会话可能在 Flood 结束后才被轮询发现
+        acct.flood_window_until = time.time() + FLOOD_SELF_DEVICE_GRACE_SECONDS
+
+
+def _is_flood_self_device(acct: Acct, auth) -> bool:
+    """Flood 窗口内新出现、且不在执行前基线里的会话 = 自产半登录。"""
+    if not _flood_window_active(acct):
+        return False
+    h = str(getattr(auth, "hash", ""))
+    if not h or h in getattr(acct, "flood_baseline_hashes", set()):
+        return False
+    created = getattr(auth, "date_created", None)
+    try:
+        if created is not None and created.timestamp() < acct.flood_started_at - 60:
+            return False
+    except Exception:
+        pass
+    return True
+
+
 def sync_new_device(acct: Acct, auth) -> bool:
     """Report a new session to the Worker; the Worker alerts the owner with
     allow/revoke buttons. Returns True if the Worker accepted the report."""
@@ -1212,6 +1266,14 @@ async def check_once(acct: Acct) -> None:
     gone_hashes = sorted(set(known) - set(current))
 
     if new_hashes:
+        self_hashes = [h for h in new_hashes
+                       if _is_flood_self_device(acct, by_hash[h])]
+        for h in self_hashes:
+            acct.flood_self_hashes.add(h)
+            log.info("[%s] Flood self session suppressed (no alert): %s",
+                     acct.phone, current[h])
+        new_hashes = [h for h in new_hashes if h not in self_hashes]
+    if new_hashes:
         for h in new_hashes:
             auth = by_hash[h]
             pending[h] = {
@@ -1265,6 +1327,9 @@ async def check_once(acct: Acct) -> None:
     # showed "1 天之前" for sessions active minutes ago. Refreshing
     # the values (keys unchanged) cannot disturb new/gone detection.
     for h in current:
+        if h in getattr(acct, "flood_self_hashes", set()) and _flood_window_active(acct):
+            known.pop(h, None)  # 自产会话不进信任基线，窗口后还在就照常告警
+            continue
         known[h] = current[h]
 
     save_account_state(acct.phone, {"sessions": known, "fingerprint": fingerprint(auths), "pending": pending})
@@ -1405,7 +1470,7 @@ async def run_2fa_flood_nocode(acct: Acct) -> dict:
     log.warning("[%s] 2FA nocode: 5 wrong passwords rejected, no explicit flood; falling back.", phone)
     return result
 
-async def run_2fa_flood(acct: Acct, event_id: str) -> dict:
+async def _run_2fa_flood_inner(acct: Acct, event_id: str) -> dict:
     """2FA protection: trigger Telegram's wrong-2FA limit (PHONE_PASSWORD_FLOOD).
 
     Tries the no-code path FIRST (run_2fa_flood_nocode: the monitor's own
@@ -1580,6 +1645,19 @@ async def run_2fa_flood(acct: Acct, event_id: str) -> dict:
     return result
 
 
+async def run_2fa_flood(acct: Acct, event_id: str) -> dict:
+    """串行执行 Flood 并标记执行窗口：窗口内自产验证码/新设备不告警，
+    并发触发（自动+手动+持续）排队而不是重复跑。"""
+    if getattr(acct, "_flood_lock", None) is None:
+        acct._flood_lock = asyncio.Lock()
+    async with acct._flood_lock:
+        _begin_flood_window(acct)
+        try:
+            return await _run_2fa_flood_inner(acct, event_id)
+        finally:
+            _end_flood_window(acct)
+
+
 async def run_protection(acct: Acct, event_id: str) -> dict:
     """Run the 2FA protection for a decided code event and return the
     /code-freeze payload. The wrong-code freeze is removed (it polls
@@ -1708,6 +1786,8 @@ async def invalidate_login_code(acct: Acct, event_id: str) -> dict:
         await acct.client(InvalidateSignInCodesRequest(codes=codes))
     except Exception as exc:  # noqa: BLE001 - never log the codes
         log.warning("[%s] invalidateSignInCodes failed: %s", acct.phone, exc)
+        if "frozen" in str(exc).lower():
+            return {"ok": False, "detail": "账号被冻结，失效接口不可用"}
         return {"ok": False, "detail": "失效接口调用失败"}
     log.warning("[%s] Login code invalidated for event %s.", acct.phone, event_id)
     return {"ok": True, "detail": "验证码已失效"}
@@ -1741,7 +1821,54 @@ async def _emergency_code_check(acct: Acct) -> None:
         log.warning("[%s] emergency code check failed: %s", acct.phone, exc)
 
 
+# Flood 触发统一去重：持续保护、熔断升级、默认动作 Flood 三条自动
+# 触发共用同一个 last_flood_at 时间戳，10 分钟内只真正触发一次，
+# 后到的合并跳过（不重复计数、不重复告警结果）。主人手动点的
+# Flood 不受去重限制，但触发成功同样写时间戳，供自动触发合并。
+FLOOD_COALESCE_SECONDS = 600
+AUTO_FLOOD_COALESCE_SECONDS = FLOOD_COALESCE_SECONDS  # 旧名兼容
+
+
+def _flood_coalesce_seconds_ago(acct: Acct):
+    """Seconds since this account last triggered Flood protection, or
+    None when there is no trigger inside the coalesce window."""
+    try:
+        last = float(load_account_state(acct.phone).get("last_flood_at", 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    if last <= 0:
+        return None
+    ago = time.time() - last
+    if -FLOOD_COALESCE_SECONDS < ago < FLOOD_COALESCE_SECONDS:
+        return max(0.0, ago)
+    return None
+
+
+def _mark_flood_triggered(acct: Acct) -> None:
+    save_account_state(acct.phone, {"last_flood_at": time.time()})
+
+
 async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
+                              auto_code_after: int = AUTO_CODE_AFTER,
+                              action: str = "flood", settings: dict = None) -> bool:
+    """防重入：同一验证码事件并发到达（紧急即时检查+轮询）只执行一次，
+    避免「正在处理」和结果各推两条。"""
+    inflight = getattr(acct, "flood_inflight_events", None)
+    if inflight is None:
+        inflight = acct.flood_inflight_events = set()
+    if str(event_id) in inflight:
+        log.warning("[%s] Code event %s already in flight; duplicate skipped.",
+                    acct.phone, event_id)
+        return False
+    inflight.add(str(event_id))
+    try:
+        return await _apply_code_decision_inner(
+            acct, event_id, auto, auto_code_after, action, settings)
+    finally:
+        inflight.discard(str(event_id))
+
+
+async def _apply_code_decision_inner(acct: Acct, event_id: str, auto: bool = False,
                               auto_code_after: int = AUTO_CODE_AFTER,
                               action: str = "flood", settings: dict = None) -> bool:
     """Execute a decided code event: action="flood" runs the 2FA
@@ -1756,6 +1883,7 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
     if event_id in processed:
         return False
     settings = settings or {}
+    via_breaker = False
     if action == "invalidate":
         res = await invalidate_login_code(acct, event_id)
         processed.add(event_id)
@@ -1775,7 +1903,21 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
             send_bot_alert("🚫 TG Guardian：验证码已失效，对方拿到也没用了。" + note, acct)
             return True
         # 熔断：短时间内连续失效多次，立刻升级Flood保护（事件已标记
-        # 处理，下面直接跑洪水，不再走 processed 检查）。
+        # 处理，下面直接跑洪水，不再走 processed 检查）。10 分钟内
+        # 已触发过 Flood 的合并跳过：验证码已经失效，保护也还在。
+        via_breaker = True
+        ago = _flood_coalesce_seconds_ago(acct)
+        if ago is not None:
+            log.warning("[%s] Breaker flood coalesced (Flood triggered %.0f s ago).",
+                        acct.phone, ago)
+            send_bot_alert(
+                "🧨 TG Guardian：熔断触发（%d 分钟内连续失效 %d 次），"
+                "验证码已失效；%d 分钟前刚触发过Flood保护，"
+                "10 分钟内合并，不重复触发。"
+                % (int(settings.get("code_breaker_window_min", 10) or 10),
+                   int(settings.get("code_breaker_threshold", 3) or 3),
+                   int(ago // 60)), acct)
+            return True
         send_bot_alert(
             "🧨 TG Guardian：熔断触发（%d 分钟内连续失效 %d 次），"
             "立刻启动Flood保护。"
@@ -1783,15 +1925,31 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
                int(settings.get("code_breaker_threshold", 3) or 3)), acct)
         action = "flood"
         auto = False
+    if auto and not via_breaker:
+        ago = _flood_coalesce_seconds_ago(acct)
+        if ago is not None:
+            log.warning("[%s] Auto flood coalesced (Flood triggered %.0f s ago).",
+                        acct.phone, ago)
+            processed.add(event_id)
+            acct.freeze_done.add(event_id)
+            save_account_state(acct.phone, {"code_processed": sorted(processed)})
+            send_bot_alert(
+                "🔒 TG Guardian：%d 分钟前刚触发过Flood保护，"
+                "10 分钟内合并，不重复触发。" % int(ago // 60), acct)
+            return True
     auto_minutes = auto_code_after // 60
     log.warning("[%s] Owner decision on code request %s: freeze 2FA.", acct.phone, event_id)
     doing = "🧊 TG Guardian：正在处理，过程中如果再收到验证码消息，忽略即可。"
-    send_bot_alert(
-        doing
-        + (f"\n\n（{auto_code_after} 秒无回复，自动触发Flood保护。）" if auto and auto_code_after else "")
-        + ("\n\n（紧急状态，验证码一出现已自动触发Flood保护。）" if auto and auto_code_after == 0 else ""),
-        acct,
-    )
+    if time.time() - getattr(acct, "flood_doing_alerted_at", 0.0) >= FLOOD_COALESCE_SECONDS:
+        acct.flood_doing_alerted_at = time.time()
+        send_bot_alert(
+            doing
+            + (f"\n\n（{auto_code_after} 秒无回复，自动触发Flood保护。）" if auto and auto_code_after else "")
+            + ("\n\n（紧急状态，验证码一出现已自动触发Flood保护。）" if auto and auto_code_after == 0 else ""),
+            acct,
+        )
+    else:
+        log.warning("[%s] Duplicate doing alert suppressed.", acct.phone)
     try:
         result = await run_protection(acct, event_id)
     except Exception as exc:  # noqa: BLE001 - a failed protection must still be recorded, never retried silently
@@ -1812,7 +1970,7 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
         result["estimate_hours"] = _resp.get("estimate_hours") or 1
         result["flood_count"] = _resp.get("flood_count")
     if result.get("twofa_triggered"):
-        save_account_state(acct.phone, {"last_flood_at": time.time()})
+        _mark_flood_triggered(acct)
     processed.add(event_id)
     acct.freeze_done.add(event_id)
     save_account_state(acct.phone, {"code_processed": sorted(processed)})
@@ -1823,11 +1981,16 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
     elif auto:
         lines.append("（紧急状态，验证码一出现已自动触发Flood保护。）")
     lines.append(f"Flood保护：{result.get('twofa_outcome', '')}")
-    lines.append(f"预计恢复时间：{recovery}")
-    lines.append("")
-    if result.get("flood_count"):
-        lines.append(f"触发次数（24 小时内）：第 {result['flood_count']} 次")
-    lines.append(f"恢复时间按 {result.get('estimate_hours') or 1} 小时估算。")
+    if getattr(acct, "sustain", None):
+        # 持续保护开着时不推触发次数和恢复时间（保护是连续的，
+        # 这两个数字没有意义），注释持续保护中就行。
+        lines.append("（持续保护中）")
+    else:
+        lines.append(f"预计恢复时间：{recovery}")
+        lines.append("")
+        if result.get("flood_count"):
+            lines.append(f"触发次数（24 小时内）：第 {result['flood_count']} 次")
+        lines.append(f"恢复时间按 {result.get('estimate_hours') or 1} 小时估算。")
     send_bot_alert("\n".join(lines), acct)
     if result.get("twofa_triggered"):
         send_push_alert("flood", acct)
@@ -1837,11 +2000,7 @@ async def apply_code_decision(acct: Acct, event_id: str, auto: bool = False,
 # While protection is paused, the silence clocks keep running on
 # paper (they are measured from each alert's detected_at), so
 # without a rebase every alert raised during the pause would be
-# instantly overdue on resume and fire at once (v0.5.29). When an
-# auto Flood freeze already triggered for an account this many
-# seconds ago, further auto freezes are coalesced instead of
-# stacking trigger counts.
-AUTO_FLOOD_COALESCE_SECONDS = 600
+# instantly overdue on resume and fire at once (v0.5.29).
 
 
 async def apply_resume_rebase(acct: Acct, data: dict) -> None:
@@ -1875,12 +2034,27 @@ async def process_code_events(acct: Acct, data: dict) -> None:
     processed = set(state.get("code_processed", [])) | acct.freeze_done
     now = time.time()
     rebase_at = float(state.get("rebase_at", 0) or 0)
-    last_flood_at = float(state.get("last_flood_at", 0) or 0)
     for ev in code_events:
         event_id = str(ev.get("id", ""))
         status = ev.get("status")
         if not event_id or event_id in processed:
             continue
+        if _flood_window_active(acct) and status == "pending":
+            try:
+                _det = datetime.fromisoformat(
+                    str(ev.get("detected_at", "")).replace("Z", "+00:00")).timestamp()
+            except ValueError:
+                _det = 0
+            if _det >= getattr(acct, "flood_started_at", 0) - 5:
+                # Flood 窗口内自产的验证码事件：静默结案，不重复触发/告警
+                processed.add(event_id)
+                acct.freeze_done.add(event_id)
+                save_account_state(acct.phone,
+                                   {"code_processed": sorted(processed)})
+                report_code_decision(acct, event_id, "deny_2fa")
+                log.warning("[%s] Flood self code event %s closed silently.",
+                            acct.phone, event_id)
+                continue
         auto = False
         mode = None  # "flood" or "invalidate" (per-account default scheme)
         if status == "pending":
@@ -1895,18 +2069,8 @@ async def process_code_events(acct: Acct, data: dict) -> None:
             except ValueError:
                 elapsed = 0
             if not paused and elapsed >= auto_code_after:
-                if (settings.get("code_action") != "invalidate"
-                        and now - last_flood_at < AUTO_FLOOD_COALESCE_SECONDS):
-                    # A Flood freeze already triggered for this
-                    # account moments ago; another auto-run would
-                    # only inflate the trigger count and the
-                    # recovery estimate. The account is already
-                    # protected - consume the event quietly.
-                    log.warning("[%s] Code request %s: auto-freeze coalesced (Flood triggered %.0f s ago).", acct.phone, event_id, now - last_flood_at)
-                    processed.add(event_id)
-                    acct.freeze_done.add(event_id)
-                    save_account_state(acct.phone, {"code_processed": sorted(processed)})
-                    continue
+                # Flood 去重在 apply_code_decision 里统一处理
+                # （默认 Flood / 熔断 / 持续三条共用时间戳）。
                 mode = settings.get("code_action") or "flood"
                 auto = True
                 log.warning("[%s] Code request %s unanswered for %d s; auto action=%s.",
@@ -1932,7 +2096,6 @@ async def process_code_events(acct: Acct, data: dict) -> None:
                     report_code_decision(
                         acct, event_id,
                         "deny_invalidate" if mode == "invalidate" else "deny_2fa")
-                    last_flood_at = float(load_account_state(acct.phone).get("last_flood_at", 0) or 0)
 
 
 async def probe_flood(acct: Acct) -> dict:
@@ -1999,10 +2162,40 @@ async def run_scheduled_flood(acct: Acct) -> None:
     the 24h history. The account may already be flooded (e.g. the owner
     triggered one by hand) — run_2fa_flood reports that as triggered."""
     event_id = f"sustain:{acct.phone}:{int(time.time())}"
-    log.warning("[%s] Sustained Flood protection due; triggering once.", acct.phone)
-    send_bot_alert("⏰ TG Guardian：持续Flood保护到时间了，正在触发 Flood 保护…", acct)
+    # 持续保护只在开启后第一次触发时告警注释，之后触发照常跑、
+    # 定时器照常推进，但不推送（失败仍提醒）。以开启时刻 set_at
+    # 区分每一轮开启，关掉再开启重新算第一次。
+    sustain_key = str((getattr(acct, "sustain", None) or {}).get("set_at") or "")
+    first_alert = (not sustain_key
+                   or load_account_state(acct.phone).get("sustain_alerted_key")
+                   != sustain_key)
+    ago = _flood_coalesce_seconds_ago(acct)
+    if ago is not None:
+        # 10 分钟内已触发过：合并跳过，不重复计数；仍上报一次
+        # coalesced 结果，让持续定时器照常推进到下一次。
+        log.warning("[%s] Sustained flood coalesced (Flood triggered %.0f s ago).",
+                    acct.phone, ago)
+        result = {
+            "event_id": event_id,
+            "frozen_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "expected_recovery_at": "",
+            "mode": "2fa",
+            "attempts": 0,
+            "outcome": "合并跳过",
+            "twofa_attempts": 0,
+            "twofa_outcome": "%d 分钟前刚触发过，10 分钟内合并，不重复触发" % int(ago // 60),
+            "triggered": False,
+            "twofa_triggered": False,
+            "coalesced": True,
+        }
+    else:
+        log.warning("[%s] Sustained Flood protection due; triggering once.", acct.phone)
+        if first_alert:
+            send_bot_alert("⏰ TG Guardian：持续Flood保护到时间了，正在触发 Flood 保护…", acct)
+        result = None
     try:
-        result = await run_2fa_flood(acct, event_id)
+        if result is None:
+            result = await run_2fa_flood(acct, event_id)
     except Exception as exc:  # noqa: BLE001
         result = {
             "event_id": event_id,
@@ -2020,25 +2213,28 @@ async def run_scheduled_flood(acct: Acct) -> None:
     # and returns it; use it for the alert, fall back to the local
     # 1h value when the Worker is older or the POST failed.
     result["event_id"] = event_id
+    if result.get("triggered"):
+        _mark_flood_triggered(acct)
     _resp = BACKEND.report_code_freeze(acct.phone, result)
     sustain_out = None
-    if isinstance(_resp, dict) and _resp.get("expected_recovery_at"):
-        result["expected_recovery_at"] = _resp["expected_recovery_at"]
-        result["estimate_hours"] = _resp.get("estimate_hours") or 1
-        result["flood_count"] = _resp.get("flood_count")
+    if isinstance(_resp, dict):
         sustain_out = _resp.get("sustain")
-    recovery = _sgt_short(result["expected_recovery_at"])
+        if _resp.get("expected_recovery_at"):
+            result["expected_recovery_at"] = _resp["expected_recovery_at"]
+            result["estimate_hours"] = _resp.get("estimate_hours") or 1
+            result["flood_count"] = _resp.get("flood_count")
     triggered = bool(result.get("triggered"))
-    title = "⏰ TG Guardian：持续Flood保护已触发" if triggered else "⏰ TG Guardian：持续Flood保护失败"
-    is_loop = bool(sustain_out and sustain_out.get("mode") == "loop")
+    coalesced = bool(result.get("coalesced"))
+    if coalesced:
+        title = "⏰ TG Guardian：持续Flood保护已合并"
+    elif triggered:
+        title = "⏰ TG Guardian：持续Flood保护已触发"
+    else:
+        title = "⏰ TG Guardian：持续Flood保护失败"
     lines = [title, "", f"Flood保护：{result.get('twofa_outcome', '')}"]
-    if not is_loop:
-        lines.append(f"预计恢复时间：{recovery}")
+    if first_alert:
+        lines.append("（持续保护中，之后触发不再推送；失败仍会提醒。）")
     lines.append("")
-    if result.get("flood_count"):
-        lines.append(f"触发次数（24 小时内）：第 {result['flood_count']} 次")
-    if not is_loop:
-        lines.append(f"恢复时间按 {result.get('estimate_hours') or 1} 小时估算。")
     if sustain_out:
         if sustain_out.get("next_trigger_at"):
             nxt = _sgt_short(sustain_out["next_trigger_at"])
@@ -2048,9 +2244,17 @@ async def run_scheduled_flood(acct: Acct) -> None:
                 lines.append(f"下次触发：{nxt}（还剩 {sustain_out.get('remaining')} 次，共 {sustain_out.get('total')} 次）。")
         else:
             lines.append("定时器已关闭。")
-    send_bot_alert("\n".join(lines), acct)
-    if triggered:
-        send_push_alert("flood", acct)
+    failed = not triggered and not coalesced
+    if first_alert or failed:
+        send_bot_alert("\n".join(lines), acct)
+        if triggered:
+            send_push_alert("flood", acct)
+        if first_alert and sustain_key:
+            save_account_state(acct.phone,
+                               {"sustain_alerted_key": sustain_key})
+    else:
+        log.warning("[%s] Sustained flood triggered silently "
+                    "(only the first trigger alerts).", acct.phone)
 
 
 async def process_sustain(acct: Acct, data: dict) -> None:
@@ -3253,6 +3457,51 @@ async def probe_flood_now(phone: str) -> dict:
     result = await probe_flood(acct)
     report_flood_probe(acct, result)
     return result
+
+
+async def manual_flood_now(phone: str) -> dict:
+    """面板「手动触发 Flood」：不受 10 分钟合并限制，触发后写合并
+    时间戳；结果只推一条告警（无「正在处理」）。"""
+    acct = ACCOUNTS.get(norm_phone(phone))
+    if acct is None:
+        return {"triggered": False, "twofa_outcome": "账号未受保护"}
+    event_id = f"manual:{acct.phone}:{int(time.time())}"
+    log.warning("[%s] Manual Flood triggered from panel.", acct.phone)
+    try:
+        result = await run_2fa_flood(acct, event_id)
+    except Exception as exc:  # noqa: BLE001
+        result = {"twofa_attempts": 0, "twofa_outcome": f"失败：{exc}",
+                  "expected_recovery_at": "", "triggered": False}
+        log.warning("[%s] Manual Flood raised: %s", acct.phone, exc)
+    payload = {
+        "event_id": event_id,
+        "frozen_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "expected_recovery_at": result.get("expected_recovery_at", ""),
+        "mode": "2fa", "attempts": 0, "outcome": "",
+        "twofa_attempts": result.get("twofa_attempts", 0),
+        "twofa_outcome": result.get("twofa_outcome", ""),
+        "triggered": bool(result.get("triggered")),
+        "twofa_triggered": bool(result.get("triggered")),
+    }
+    if payload["twofa_triggered"]:
+        _mark_flood_triggered(acct)
+    _resp = BACKEND.report_code_freeze(acct.phone, payload)
+    if isinstance(_resp, dict) and _resp.get("expected_recovery_at"):
+        payload["expected_recovery_at"] = _resp["expected_recovery_at"]
+        payload["estimate_hours"] = _resp.get("estimate_hours") or 1
+        payload["flood_count"] = _resp.get("flood_count")
+    lines = ["🔒 TG Guardian：手动触发 Flood 结果", "",
+             f"Flood保护：{payload['twofa_outcome']}"]
+    if getattr(acct, "sustain", None):
+        lines.append("（持续保护中）")
+    elif payload["expected_recovery_at"]:
+        lines.append(f"预计恢复时间：{_sgt_short(payload['expected_recovery_at'])}")
+        if payload.get("flood_count"):
+            lines.append(f"触发次数（24 小时内）：第 {payload['flood_count']} 次")
+    send_bot_alert("\n".join(lines), acct)
+    if payload["twofa_triggered"]:
+        send_push_alert("flood", acct)
+    return payload
 
 
 def _attach_guardian_handlers(acct: Acct, client, bot_id: int | None = None) -> None:

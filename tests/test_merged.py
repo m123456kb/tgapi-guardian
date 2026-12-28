@@ -202,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.8", G.VERSION == "v0.7.8", G.VERSION)
+check("VERSION is v0.7.9", G.VERSION == "v0.7.9", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -1465,7 +1465,6 @@ def test_tab_and_panel():
     # note and docstring, the sustain/probe read-only blocks, the guard
     # GET branch, admin_scripts' return): replacements, not deletions.
     ALLOWED_REWRITES = [
-        "SERVER_PORT = 8000",  # open-source: PORT env
         "if pwd == ADMIN_PASSWORD",  # hardening: compare_digest + throttle
         "admin_session={0}; Path=/; HttpOnly; SameSite=Strict",  # _session_cookie
         '"/admin",',  # redirect collapsed to one line by _session_cookie
@@ -1525,6 +1524,7 @@ def test_tab_and_panel():
         "body = '''<form method=\"post\" action=\"/admin/auth\">",
         # 登录状态落盘 round: expiry-aware session check.
         "return token in admin_sessions",
+        "SERVER_PORT = 8000",  # open-source: PORT env
     ]
     bad_removed = [ln for ln in removed
                    if ln[:40] not in "\n".join(new)
@@ -1919,7 +1919,7 @@ def test_guard_list_detail():
         check("detail P1: time inputs prefilled seconds",
               'value="300"' in d1 and 'value="600"' in d1)
         check("detail P1: unit placeholder", "例如 300 / 5m / 1h，默认按秒" in d1)
-        check("detail P1: legacy tag input empty", 'name="tag" value=""' in d1)
+        check("detail P1: no duplicate tag form", '保存标签' not in d1)
         check("detail P1: trusted session has a 退出 button",
               d1.count('action="/admin/guard/revoke-session"') == 1
               and 'name="hash" value="222"' in d1 and ">退出</button>" in d1)
@@ -2559,6 +2559,11 @@ def test_miniapp_panel():
               "tgReauth" in PANEL.TG_MINIAPP_SCRIPT)
         check("login page: miniapp initData auto-auths, no password",
               "telegram-web-app.js" in pathlib.Path("main.py").read_text(encoding="utf-8"))
+        _bsrc = pathlib.Path("guardian_backend.py").read_text(encoding="utf-8")
+        check("device emergency: no buttons at countdown 0",
+              "kb = None if (revoke_sec == 0" in _bsrc)
+        check("invalidate: frozen detail named",
+              "账号被冻结，失效接口不可用" in pathlib.Path("guardian.py").read_text(encoding="utf-8"))
         html = PANEL._panel_admins_html()
         check("panel admins: dashboard 授权管理 section, no owner card, add form",
               "授权管理" in html and "机器人主人" not in html and 'data-search="999"' not in html
@@ -4670,13 +4675,233 @@ def test_code_invalidate_scheme():
     check("scheme: panel section + sync checkbox + confirm",
           "验证码默认处理" in src and "同步到其他账号" in src
           and "立即同步到其他账号" in src and "code_scheme" in src
-          and src.index('id="guard-pending-codes"') < src.index("'{18}'")
+          and src.index('id="guard-pending-codes"') < src.index("{18}'")
           < src.index("'{10}{11}'"))
     gsrc = open(os.path.join(MERGED_DIR, "guardian.py"), encoding="utf-8").read()
     check("invalidate: official API wired, codes never logged",
           "InvalidateSignInCodesRequest(codes=codes)" in gsrc)
 
 test_code_invalidate_scheme()
+
+
+async def test_flood_coalesce_unified():
+    # 持续 / 熔断 / 默认 Flood 三条自动触发统一去重：10 分钟内只算
+    # 一次；手动点 Flood 不受限制；持续保护开着时告警不推触发
+    # 次数和恢复时间。
+    import time as _time
+    import guardian_state as gs
+    be, state, api = _temp_backend()
+    _real_backend = G.BACKEND
+    _real_protection = G.run_protection
+    _real_invalidate = G.invalidate_login_code
+    _real_2fa = G.run_2fa_flood
+    alerts = []
+    calls = {"protection": 0, "2fa": 0}
+    G.BACKEND = be
+    be.send_bot_alert = lambda text, label=None, phone=None: alerts.append(text)
+
+    async def _fake_protection(a, event_id):
+        calls["protection"] += 1
+        return {"event_id": str(event_id),
+                "frozen_at": "2026-12-28T06:00:00Z",
+                "expected_recovery_at": "2026-12-28T07:00:00Z",
+                "mode": "2fa", "attempts": 0, "outcome": "",
+                "twofa_attempts": 5, "twofa_outcome": "已触发",
+                "twofa_triggered": True}
+
+    async def _fake_invalidate(a, event_id):
+        return {"ok": True, "detail": "验证码已失效"}
+
+    async def _fake_2fa(a, event_id):
+        calls["2fa"] += 1
+        return {"twofa_attempts": 5, "twofa_outcome": "已触发",
+                "triggered": True,
+                "expected_recovery_at": "2026-12-28T07:00:00Z"}
+
+    G.run_protection = _fake_protection
+    G.invalidate_login_code = _fake_invalidate
+    G.run_2fa_flood = _fake_2fa
+    P = "447700906101"
+    acct = G.Acct(P)
+    try:
+        be.register_account(P, "去重号")
+        # 1 分钟前刚触发过：默认动作 Flood 合并跳过，不跑保护。
+        G.save_account_state(P, {"last_flood_at": _time.time() - 60})
+        ok = await G.apply_code_decision(acct, "c1", auto=True,
+                                         auto_code_after=0, action="flood")
+        check("coalesce: auto flood merged within 10 min",
+              ok is True and calls["protection"] == 0
+              and any("合并，不重复触发" in a for a in alerts), alerts)
+        # 手动点 Flood 不受去重限制，照常触发并显示恢复信息。
+        alerts.clear()
+        ok = await G.apply_code_decision(acct, "c2", auto=False,
+                                         action="flood")
+        check("coalesce: manual flood exempt",
+              ok is True and calls["protection"] == 1
+              and any("预计恢复时间" in a for a in alerts), alerts)
+        # 持续保护开着时，Flood 结果告警不推次数/恢复时间。
+        acct.sustain = {"mode": "loop", "minutes": 30}
+        alerts.clear()
+        ok = await G.apply_code_decision(acct, "c3", auto=False,
+                                         action="flood")
+        check("coalesce: sustain on hides count/recovery in alert",
+              ok is True and calls["protection"] == 2
+              and any("持续保护中" in a for a in alerts)
+              and not any("触发次数" in a or "预计恢复" in a
+                          for a in alerts), alerts)
+        acct.sustain = None
+        # 熔断升级同样合并：验证码失效照常，Flood 不重复跑。
+        alerts.clear()
+        ok = await G.apply_code_decision(
+            acct, "c4", auto=True, auto_code_after=0, action="invalidate",
+            settings={"code_breaker_window_min": 10,
+                      "code_breaker_threshold": 1})
+        check("coalesce: breaker flood merged within 10 min",
+              ok is True and calls["protection"] == 2
+              and any("熔断触发" in a and "合并" in a for a in alerts),
+              alerts)
+        # 持续保护到点但 10 分钟内已触发：合并跳过，定时器照常推进，
+        # 不计数、不覆盖上一次 Flood 记录，告警不带次数/恢复。
+        be.set_sustain(P, "on", minutes=30, mode="loop")
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        per = be.fetch_pending()["per_account"][P]
+        check("coalesce: sustain merged, timer advanced, no count",
+              calls["2fa"] == 0
+              and any("持续Flood保护已合并" in a for a in alerts)
+              and not any("触发次数" in a or "预计恢复" in a
+                          for a in alerts)
+              and per["sustain"] is not None
+              and len(gs.get_flood_triggers(state, P)) == 2,
+              (alerts, per["sustain"]))
+        # 超过 10 分钟：持续保护照常触发并写时间戳。
+        G.save_account_state(P, {"last_flood_at": _time.time() - 3600})
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        check("coalesce: sustain fires after window, marks timestamp",
+              calls["2fa"] == 1
+              and any("持续Flood保护已触发" in a for a in alerts)
+              and not any("触发次数" in a or "预计恢复" in a
+                          for a in alerts)
+              and G._flood_coalesce_seconds_ago(acct) is not None,
+              alerts)
+        # 只第一次告警：同一轮开启的第一次触发带注释推送，之后
+        # 触发照常跑但不推送，失败仍提醒；重新开启重新算第一次。
+        acct.sustain = be.fetch_pending()["per_account"][P]["sustain"]
+        G.save_account_state(P, {"last_flood_at": _time.time() - 3600})
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        check("sustain alert: first trigger alerts with note",
+              calls["2fa"] == 2
+              and any("之后触发不再推送" in a for a in alerts), alerts)
+        G.save_account_state(P, {"last_flood_at": _time.time() - 3600})
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        check("sustain alert: later triggers silent",
+              calls["2fa"] == 3 and alerts == [], alerts)
+
+        async def _failing_2fa(a, event_id):
+            calls["2fa"] += 1
+            return {"twofa_attempts": 0, "twofa_outcome": "失败：测试",
+                    "triggered": False,
+                    "expected_recovery_at": "2026-12-28T07:00:00Z"}
+        G.run_2fa_flood = _failing_2fa
+        G.save_account_state(P, {"last_flood_at": _time.time() - 3600})
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        check("sustain alert: failure still alerts after first",
+              any("持续Flood保护失败" in a for a in alerts), alerts)
+        G.run_2fa_flood = _fake_2fa
+        be.set_sustain(P, "off")
+        be.set_sustain(P, "on", minutes=30, mode="loop")
+        acct.sustain = be.fetch_pending()["per_account"][P]["sustain"]
+        G.save_account_state(P, {"last_flood_at": _time.time() - 3600})
+        alerts.clear()
+        await G.run_scheduled_flood(acct)
+        check("sustain alert: re-enable counts as first again",
+              any("之后触发不再推送" in a for a in alerts), alerts)
+        acct.sustain = None
+    finally:
+        G.run_protection = _real_protection
+        G.invalidate_login_code = _real_invalidate
+        G.run_2fa_flood = _real_2fa
+        G.BACKEND = _real_backend
+
+
+asyncio.run(test_flood_coalesce_unified())
+
+
+
+async def test_manual_flood_and_self_suppression():
+    import time as _time
+    from types import SimpleNamespace
+    from datetime import datetime, timezone
+    be, state, api = _temp_backend()
+    _real_backend = G.BACKEND
+    _real_2fa = G.run_2fa_flood
+    alerts = []
+    G.BACKEND = be
+    be.send_bot_alert = lambda text, label=None, phone=None: alerts.append(text)
+    async def _fake_2fa(a, event_id):
+        return {"twofa_attempts": 5, "twofa_outcome": "已触发",
+                "triggered": True,
+                "expected_recovery_at": "2026-12-28T07:00:00Z"}
+    G.run_2fa_flood = _fake_2fa
+    P = "447700906102"
+    acct = G.Acct(P)
+    G.ACCOUNTS[G.norm_phone(P)] = acct
+    try:
+        be.register_account(P, "手动号")
+        G.save_account_state(P, {"last_flood_at": _time.time() - 60,
+                                 "sessions": {"111": "hash=111 | device=X"},
+                                 "pending": {}})
+        out = await G.manual_flood_now(P)
+        check("manual flood: exempt from coalesce, one result alert",
+              out.get("twofa_triggered") is True and len(alerts) == 1
+              and "手动触发 Flood 结果" in alerts[0], alerts)
+        check("manual flood: writes coalesce timestamp",
+              G._flood_coalesce_seconds_ago(acct) is not None
+              and G._flood_coalesce_seconds_ago(acct) < 60)
+        # 自产设备：窗口内 hash 差集抑制；基线内/窗口外不抑制
+        G._begin_flood_window(acct)
+        now = datetime.now(timezone.utc)
+        self_auth = SimpleNamespace(hash=222, date_created=now)
+        base_auth = SimpleNamespace(hash=111, date_created=now)
+        check("flood self device: window + hash diff suppressed",
+              G._is_flood_self_device(acct, self_auth) is True
+              and G._is_flood_self_device(acct, base_auth) is False)
+        G._end_flood_window(acct)
+        acct.flood_window_until = 0
+        check("flood self device: outside window not suppressed",
+              G._is_flood_self_device(acct, self_auth) is False)
+        # 防重入：同一事件并发只跑一次
+        calls = {"n": 0}
+        async def _slow(a, event_id, auto=False, auto_code_after=0,
+                        action="flood", settings=None):
+            calls["n"] += 1
+            await asyncio.sleep(0.05)
+            return True
+        _real_inner = G._apply_code_decision_inner
+        G._apply_code_decision_inner = _slow
+        try:
+            r = await asyncio.gather(
+                G.apply_code_decision(acct, "dup1"),
+                G.apply_code_decision(acct, "dup1"))
+        finally:
+            G._apply_code_decision_inner = _real_inner
+        check("code decision: duplicate in-flight skipped",
+              calls["n"] == 1 and sorted(r) == [False, True], r)
+        src = open("main.py", encoding="utf-8").read()
+        check("panel: manual flood button beside probe + route",
+              "手动触发 Flood" in src and "/admin/guard/manual-flood" in src
+              and src.index("探测 Flood") < src.index("手动触发 Flood"))
+    finally:
+        G.ACCOUNTS.pop(G.norm_phone(P), None)
+        G.run_2fa_flood = _real_2fa
+        G.BACKEND = _real_backend
+
+
+asyncio.run(test_manual_flood_and_self_suppression())
 
 
 print("\ntest_merged: %d passed, %d failed" % (passed, failed))

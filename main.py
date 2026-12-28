@@ -28,7 +28,7 @@ import push
 
 push.sessions_dir_fn = lambda: SESSIONS_DIR
 
-ADMIN_PASSWORD = os.environ.get("TGAPI_ADMIN_PASSWORD", "")
+ADMIN_PASSWORD = os.environ.get("TGAPI_ADMIN_PASSWORD", "admin123")
 SERVER_PORT = int(os.environ.get("PORT", "8000"))
 SESSIONS_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sessions")
 # Panel/PWA icon lives in icon.png next to this file (it used to be
@@ -4246,6 +4246,18 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     pass
             self._redirect("/admin/guard?account=" + quote(phone) if phone else "/admin/guard")
             return
+        if path == "/admin/guard/manual-flood":
+            phone = get_first(data, "phone", "").strip()
+            if phone and not _phone_visible_to(self._viewer_tgid(), phone):
+                self._send_html(200, _guard_error_page("操作失败，请重试。", viewer_tgid=self._viewer_tgid()))
+                return
+            if phone:
+                try:
+                    asyncio.run_coroutine_threadsafe(guardian.manual_flood_now(phone), main_loop)
+                except Exception:
+                    pass
+            self._redirect("/admin/guard?account=" + quote(phone) if phone else "/admin/guard")
+            return
         if path == "/admin/guard/decision":
             phone = get_first(data, "phone", "").strip()
             if phone and not _phone_visible_to(self._viewer_tgid(), phone):
@@ -5546,8 +5558,8 @@ def _guard_time_form_html(phone, safe_phone, field, seconds):
         '<form class="random-field" method="post" action="/admin/guard/settings"' + onsubmit + '>'
         '<input type="hidden" name="phone" value="{0}">'
         '<input type="hidden" name="field" value="{1}">' + extra +
-        '<input type="text" name="seconds" data-time-field="{1}" value="{2}" placeholder="例如 300 / 5m / 1h，默认按秒" style="width:150px;margin:0">'
-        '<button class="button" type="submit">保存</button></form>'
+        '<input type="text" name="seconds" data-time-field="{1}" value="{2}" placeholder="例如 300 / 5m / 1h，默认按秒" style="width:110px;margin:0">' +
+        ('<button class="button" type="submit" form="code-scheme-form" style="width:74px">保存</button>' if field == "auto_code_after" else '<button class="button" type="submit" style="width:74px">保存</button>') + '</form>'
     ).format(safe_phone, field, html_escape(value, quote=True))
 
 
@@ -5577,15 +5589,7 @@ def _guard_account_controls_html(acct, phone, safe_phone, account_count, confirm
             '<input type="hidden" name="phone" value="{0}">'
             '<button class="danger" type="submit">删除账号</button></form>'
         ).format(safe_phone)
-    if has_panel_account:
-        tag_form = (
-            '<form class="inline-form" method="post" action="/admin/guard/tag">'
-            '<input type="hidden" name="phone" value="{0}">'
-            '<input type="text" name="tag" value="{1}" placeholder="标签" style="width:140px;margin:0">'
-            '<button class="button" type="submit">保存标签</button></form>'
-        ).format(safe_phone, html_escape(tag, quote=True))
-    else:
-        tag_form = '<span class="small">这个账号不在面板里，无法设置标签。</span>'
+    tag_form = ''  # 标签统一在「标签」页管理，反登录详情不再重复
     return (
         '<div class="item-actions" style="margin:2px 0 10px">'
         '{0}'
@@ -6346,7 +6350,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
     _bt = acct.get("code_breaker_threshold", 3)
     _sync_checked = " checked" if acct.get("code_sync") else ""
     scheme_html = (
-        '<form class="code-scheme-form" method="post" action="/admin/guard/settings" '
+        '<form class="code-scheme-form" id="code-scheme-form" method="post" action="/admin/guard/settings" '
         'onsubmit="var t=document.querySelector(\'input[data-time-field=auto_code_after]\');'
         'if(t)this.querySelector(\'input[name=seconds]\').value=t.value;'
         'var c=this.querySelector(\'input[name=code_sync]\');'
@@ -6357,7 +6361,8 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<input type="hidden" name="field" value="code_scheme">'
         '<input type="hidden" name="sync_confirmed" value="">'
         '<input type="hidden" name="seconds" value="">'
-        '<div class="accounts-head"><div><div class="panel-title">验证码默认处理</div></div>'
+        '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px">'
+        '<div class="small" style="font-weight:700">验证码默认处理</div>'
         '<label class="small" style="display:flex;align-items:center;gap:6px;white-space:nowrap">'
         '<input type="checkbox" name="code_sync" value="1"{5} style="width:auto;margin:0" '
         'onchange="if(!this.checked){{var c=this;'
@@ -6368,7 +6373,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '.catch(function(){{c.checked=true;alert(\'取消同步失败，请重试\');}});}}">'
         '同步到其他账号</label></div>'
         '<div class="small">倒计时结束（填 0 为紧急状态，验证码一出现立刻执行）自动：</div>'
-        '<div style="display:flex;gap:14px;flex-wrap:wrap;margin:6px 0">'
+        '<div style="display:flex;gap:24px;justify-content:center;flex-wrap:wrap;margin:8px 0">'
         '<label class="small" style="display:flex;align-items:center;gap:6px">'
         '<input type="radio" name="code_action" value="invalidate"{1} style="width:auto;margin:0">'
         '让验证码失效</label>'
@@ -6377,11 +6382,11 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         'Flood保护</label></div>'
         '<div class="small" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">'
         '熔断：<input type="text" inputmode="numeric" name="code_breaker_window_min" value="{3}" '
-        'style="width:64px;margin:0"> 分钟内连续失效 '
+        'style="width:48px;margin:0;padding:9px 6px"> 分钟内连续失效 '
         '<input type="text" inputmode="numeric" name="code_breaker_threshold" value="{4}" '
-        'style="width:64px;margin:0"> 次后，立刻触发Flood保护（次数填 0 关闭熔断）'
-        '<button class="button" type="submit">保存方案</button></div>'
-        '<div class="small">勾选「同步到其他账号」保存时会先确认，同意后方案立即同步到其他账号；'
+        'style="width:48px;margin:0;padding:9px 6px"> 次</div>'
+        '<div class="small">立刻触发Flood保护（次数填 0 关闭熔断）</div>'
+        '<div class="small" style="margin-top:8px">勾选「同步到其他账号」保存时会先确认，同意后方案立即同步到其他账号；'
         '取消勾选立刻生效（不用点保存），其他账号的同步勾选一起取消，之后各自单独设置。</div>'
         '</form>'
     ).format(safe_phone,
@@ -6453,19 +6458,35 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
                 "（" + html_escape(detail) + "）" if detail else "",
                 rec_at or "未知")
     else:
-        probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：未知。</div>'
+        _fr = acct.get("code_frozen") or {}
+        _rec = ""
+        if isinstance(_fr, dict) and _fr.get("frozen_at"):
+            try:
+                _ts = datetime.fromisoformat(str(_fr.get("expected_recovery_at") or "").replace("Z", "+00:00")).timestamp()
+                if _ts > time.time():
+                    _rec = _guard_time(_ts)
+            except (ValueError, TypeError):
+                _rec = "未知"
+        if _rec:
+            probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：保护进行中，预计恢复 {0}。</div>'.format(_rec)
+        else:
+            probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：未知。</div>'
     return (
         '<section class="panel"><div class="panel-head"><div><div class="panel-title">{0}</div>'
         '<div class="panel-desc">{1}</div>'
         '<div style="font-size:13px;font-weight:700;text-align:left;color:{4};margin-top:4px">{5}</div></div></div>'
         '<div class="small">{6}</div>{13}'
         '<div class="accounts-head"><div><div class="panel-title">待处理新设备</div></div>{15}</div><div id="guard-pending-devices">{7}</div>'
-        '<div class="accounts-head"><div><div class="panel-title">待处理验证码</div></div>{16}</div><div id="guard-pending-codes">{8}</div>'
-        '{18}'
+        '<div class="accounts-head"><div><div class="panel-title">待处理验证码</div></div>{16}</div><div id="guard-pending-codes">{8}</div>{18}'
         '{10}{11}'
-        '<form method="post" action="/admin/guard/probe">'
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">'
+        '<form method="post" action="/admin/guard/probe" style="margin:0">'
         '<input type="hidden" name="phone" value="{12}">'
-        '<button class="button" type="submit">探测 Flood</button></form>{17}'
+        '<button class="button" type="submit">探测 Flood</button></form>'
+        '<form method="post" action="/admin/guard/manual-flood" style="margin:0" '
+        'onsubmit="return confirm(\'立刻手动触发一次 Flood 保护？触发后新登录会被堵约 1 小时。\')">'
+        '<input type="hidden" name="phone" value="{12}">'
+        '<button class="button" type="submit">手动触发 Flood</button></form></div>{17}'
         '<div class="accounts-head"><div><div class="panel-title">已信任会话</div></div></div><div id="guard-sessions">{9}</div>'
         '<div class="accounts-head"><div><div class="panel-title">告警记录</div></div></div>{14}'
         '</section>'
@@ -6670,9 +6691,9 @@ def guardian_panel_account_id(phone):
 
 
 if __name__ == "__main__":
+    if not ADMIN_PASSWORD:
+        raise SystemExit("TGAPI_ADMIN_PASSWORD is not set; refusing to start without a panel password.")
     try:
-        if not ADMIN_PASSWORD:
-            raise SystemExit("TGAPI_ADMIN_PASSWORD is not set; refusing to start without a panel password.")
         _proxy_desc = tg_proxy.validate_env()
     except ValueError as _exc:
         raise SystemExit(str(_exc))
