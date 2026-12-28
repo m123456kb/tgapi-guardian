@@ -6629,6 +6629,8 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
                 await old_client.disconnect()
             except Exception:  # noqa: BLE001
                 pass
+        if not os.path.exists(src):
+            return None  # 源已消失时绝不能先删面板现有会话
         delete_account(account_id)
         try:
             shutil.copyfile(src, session_path(account_id))
