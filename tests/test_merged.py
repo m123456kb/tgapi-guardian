@@ -202,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.10", G.VERSION == "v0.7.10", G.VERSION)
+check("VERSION is v0.7.11", G.VERSION == "v0.7.11", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -261,7 +261,7 @@ def test_backend_contract():
     check("backend disabled without a token",
           GB.GuardianBackend(bot_token="", owner_id="999", state=state).enabled is False)
     check("backend worker_url is ignored (step 2: no Worker)",
-          GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999",
+          GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999",
                              state=state).enabled is True)
     check("backend fetch_bot_id reads getMe via the Bot", be.fetch_bot_id() == 123456)
     check("backend fetch_bot_id is cached (one getMe call)",
@@ -1349,6 +1349,8 @@ async def test_onboard_handoff():
 asyncio.run(test_onboard_handoff())
 
 
+
+
 # --------------------------------------- onboard API credentials
 def test_onboard_credentials():
     import main as PANEL
@@ -1452,7 +1454,7 @@ test_snapshot()
 def test_tab_and_panel():
     import main as PANEL
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     test_snapshot_setup = "447700903600"
     acct = G.Acct(test_snapshot_setup)
     acct.client = FakeGuardClient(test_snapshot_setup)
@@ -1605,8 +1607,56 @@ def test_tab_and_panel():
         "body = '''<form method=\"post\" action=\"/admin/auth\">",
         # 登录状态落盘 round: expiry-aware session check.
         "return token in admin_sessions",
-        # 开源版: SERVER_PORT 走 PORT 环境变量。
+        # 重复手机号条目 round: find_account_id_by_phone rewritten to
+        # newest-first _account_ids_by_phone (duplicate metas).
+        'if meta and stored_phone_digits(meta.get("phone", "")) == phone:',
+        # preclean 死锁 round: ensure_client split into wrapper +
+        # _ensure_client_locked, body dedented one level.
+        "client = clients[account_id]",
+        "if client.is_connected() and await client.is_user_authorized():",
+        "clients[account_id] = client",
+        "return client",
+        "return None",
+        "update_meta(account_id, last_login_at=time.time())",
+        "@client.on(events.NewMessage)",
+        "async def handler(event):",
+        "if event.chat_id in (777000, 42777, 424000, 42400, 33300, 22222):",
+        'text = event.message.message or ""',
+        "match = re.search",
+        "latest_code=match.group(1)",
+        "latest_code_ts=time.time()",
+        "_ph = stored_phone_digits",
+        "_label = display_phone(meta)",
+        "_added_by = _account_added_by(meta)",
+        "threading.Thread(",
+        "push.send_push",
+        '"body": "{0}：收到新的登录验证码，请打开面板查看"',
+        '"tag": "panel-code", "url": "/admin"',
+        "_push_sub_visible(sub, ab)",
+        "daemon=True",
+        "main_loop.create_task(client.run_until_disconnected())",
+        "async def monitor_disconnect():",
+        "await client.disconnected",
+        "clients.pop(account_id, None)",
+        "main_loop.create_task(monitor_disconnect())",
+        "ensure_client {0}: no session file",
+        "ensure_client {0}: session not authorized",
+        "ensure_client {0}: {1}: {2}",
+        "meta = load_meta(account_id)",
+        "api_id, api_hash = get_credentials(meta)",
+        "client = create_client(session_base(account_id)",
+        "await client.connect()",
+        "if not await client.is_user_authorized():",
+        "await client.disconnect()",
+        "except Exception",
+        "pass",
+        "if match:",
+        "update_meta(",
+        "account_id,",
+        # Open-source desensitize: SERVER_PORT reads PORT env.
         "SERVER_PORT = 8000",
+        "return account_id",
+        "if account_id in clients:",
     ]
     bad_removed = [ln for ln in removed
                    if ln[:40] not in "\n".join(new)
@@ -1634,8 +1684,13 @@ def test_tab_and_panel():
     # 验证码默认处理方案 round (scheme form + sync confirm) ~90 lines.
     # 取消勾选立刻同步取消 round (code_unsync endpoint + onchange) ~15 lines.
     # 安全加固 round (login throttle + security headers + cookie) ~90 lines.
+    # 孤儿会话恢复 round (meta 被删靠 .session 文件恢复保护) ~110 lines.
+    # 重复手机号条目 round (同号多 meta 取最新/逐个试/清理重复) ~60 lines.
+    # 前置清理+收养自愈 round (preclean hook/provider 日志/WAL 复制) ~80 lines.
+    # preclean 死锁 round (ensure split/超时/日志) ~30 lines.
+    # onboard 自身告警 round (panel login window hooks) ~2 lines.
     check("panel regression: additions stay bounded (integration only)",
-          len(added) < 3800, len(added))
+          len(added) < 4150, len(added))
 
 
 # --------------------------------------- trusted sessions: official-app style
@@ -1643,7 +1698,7 @@ def test_trusted_sessions_display():
     import main as PANEL
     from datetime import datetime, timedelta, timezone
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     P = "447700903700"
     now = datetime.now(timezone.utc)
 
@@ -1910,7 +1965,7 @@ def test_dashboard_pending_empty():
     real_last = G.LAST_PENDING
     real_accounts = dict(G.ACCOUNTS)
     real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     try:
         G.LAST_PENDING = {"accounts": [], "onboard": [], "per_account": {}, "removed": []}
         G.ACCOUNTS.clear()
@@ -1935,7 +1990,7 @@ def test_guard_list_detail():
     real_sessions = PANEL.SESSIONS_DIR
     PANEL.SESSIONS_DIR = panel_tmp
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     try:
         P1, P2 = _guard_fixture_two_accounts(panel_tmp)
         html = PANEL.guard_page_html()
@@ -3288,7 +3343,7 @@ def test_guard_detail_protection_status():
     from datetime import datetime, timedelta, timezone
     P = "447700904006"
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     acct = G.Acct(P)
     acct.authorized = True
     G.ACCOUNTS[P] = acct
@@ -3973,7 +4028,7 @@ def test_authz_scope():
     PANEL.PANEL_ADMINS_PATH = os.path.join(panel_tmp, "panel_admins.json")
     real_backend = G.BACKEND
     real_owner_env = os.environ.get("OWNER_ID")
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     os.environ["OWNER_ID"] = "999"
     OWNER, OWN, ALL = 999, 555, 777
     P_OWNER, P_OWN, P_ALL = "8617712341195", "8613800138001", "8613800138002"
@@ -4267,7 +4322,7 @@ def test_drag_sort():
     real_owner_env = os.environ.get("OWNER_ID")
     PANEL.SESSIONS_DIR = panel_tmp
     PANEL.PANEL_ADMINS_PATH = os.path.join(panel_tmp, "panel_admins.json")
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.xxiizx.workers.dev", "TOK", "999")
     os.environ["OWNER_ID"] = "999"
     OWNER, OWN = 999, 555
     PA, PB, PC, PD = ("8613800138101", "8613800138102",
@@ -4706,7 +4761,7 @@ def test_deploy_ease():
           and len(icon) == 110459, len(icon))
     main_src = open(os.path.join(MERGED_DIR, "main.py"), encoding="utf-8").read()
     check("icon: no inline base64 blob left",
-          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 6800)
+          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 7150)
     # compose + dockerfile + env example
     compose = open(os.path.join(MERGED_DIR, "docker-compose.yml"),
                    encoding="utf-8").read()
@@ -5015,7 +5070,459 @@ async def test_manual_flood_and_self_suppression():
 asyncio.run(test_manual_flood_and_self_suppression())
 
 
+# --------------------------------------- finish unauthorized + heal retry
+async def test_finish_unauthorized_and_heal():
+    P = "263700900777"
+    # _finish_onboard: panel client unauthorized first, authorized on retry
+    bad = FakeGuardClient(P, authorized=False)
+    good = FakeGuardClient(P, authorized=True)
+    seq = [bad, good]
+    async def provider(phone):
+        return seq.pop(0) if seq else good
+    real_save, real_report = G.ONBOARD_SAVE, G.report_onboard
+    G.CLIENT_PROVIDER = provider
+    G.ONBOARD_SAVE = lambda *a, **k: "acct-fake-id"
+    G.report_onboard = lambda ph, st, detail="": None
+    acct = G.Acct(P)
+    acct.client = FakeGuardClient(P)
+    acct.onboard_client = acct.client
+    try:
+        await G._finish_onboard(acct)
+        check("finish: retries past unauthorized panel client",
+              acct.client is good and acct.authorized is True,
+              (acct.client, acct.authorized))
+    finally:
+        G.ONBOARD_SAVE, G.report_onboard = real_save, real_report
+        G.CLIENT_PROVIDER = None
+    # ensure_clients heal: has_client but unauthorized + lingering
+    # onboard record must still re-adopt
+    panel_client = FakeGuardClient(P)
+    async def provider2(phone):
+        return panel_client if phone == P else None
+    G.CLIENT_PROVIDER = provider2
+    G.ACCOUNTS.clear()
+    stuck = G.Acct(P)
+    stuck.authorized = False
+    stuck.client = FakeGuardClient(P, authorized=False)
+    G.ACCOUNTS[P] = stuck
+    data = {"accounts": [{"phone": P, "name": ""}],
+            "onboard": [{"phone": P, "state": "done"}],
+            "per_account": {}, "removed": []}
+    try:
+        await G.ensure_clients(data)
+        check("heal: unauthorized has_client re-adopts despite onboard record",
+              stuck.client is panel_client and stuck.authorized is True,
+              (stuck.client, stuck.authorized))
+    finally:
+        G.ACCOUNTS.clear()
+        G.CLIENT_PROVIDER = None
+
+
+asyncio.run(test_finish_unauthorized_and_heal())
+
+
+# --------------------------------------- duplicate phone entries
+async def test_duplicate_phone_entries():
+    import main as PANEL
+    P = "263700900888"
+    panel_tmp = tempfile.mkdtemp(prefix="dup-phone-")
+    real_sessions = PANEL.SESSIONS_DIR
+    PANEL.SESSIONS_DIR = panel_tmp
+    try:
+        # Two metas for one phone: old dead duplicate + fresh login.
+        for aid, ts, tag in (("dup-old", 1000, "old"), ("dup-new", 2000, "new")):
+            with open(os.path.join(panel_tmp, aid + ".session"), "wb") as fh:
+                fh.write(b"x")
+            PANEL.save_meta(aid, {"phone": P, "created_at": ts,
+                                  "last_login_at": ts, "tag": tag})
+        check("dup: find_account_id_by_phone picks newest",
+              PANEL.find_account_id_by_phone("+" + P) == "dup-new",
+              PANEL._account_ids_by_phone(P))
+        check("dup: meta_by_phone keeps newest",
+              PANEL._guard_panel_meta_by_phone()[P].get("tag") == "new",
+              PANEL._guard_panel_meta_by_phone().get(P))
+        # Provider falls through a dead newest duplicate to the live one.
+        live = FakeGuardClient(P)
+        async def fake_ensure(account_id):
+            return None if account_id == "dup-new" else live
+        real_ensure = PANEL.ensure_client
+        PANEL.ensure_client = fake_ensure
+        try:
+            got = await PANEL.guardian_client_provider(P)
+        finally:
+            PANEL.ensure_client = real_ensure
+        check("dup: provider tries duplicates until authorized",
+              got is live, got)
+        # onboard_save cleans the other duplicate, keeps the saved one.
+        tmp_base = os.path.join(panel_tmp, "_tmp_onboard_dup")
+        with open(tmp_base + ".session", "wb") as fh:
+            fh.write(b"FRESH")
+        saved = await PANEL.guardian_onboard_save(
+            P, "", tmp_base, PANEL.DEFAULT_API_ID, "x", None)
+        check("dup: onboard_save removes duplicate metas",
+              saved is not None
+              and PANEL._account_ids_by_phone(P) == [saved],
+              (saved, PANEL._account_ids_by_phone(P)))
+    finally:
+        PANEL.SESSIONS_DIR = real_sessions
+        shutil.rmtree(panel_tmp, ignore_errors=True)
+    # Snapshot: "+P" unauthorized + "P" authorized -> one authorized row.
+    G.ACCOUNTS.clear()
+    old_acct = G.Acct("+" + P)
+    old_acct.client = FakeGuardClient(P, authorized=False)
+    new_acct = G.Acct(P)
+    new_acct.authorized = True
+    new_acct.client = FakeGuardClient(P)
+    new_acct.last_heartbeat = 123.0
+    G.ACCOUNTS["+" + P] = old_acct
+    G.ACCOUNTS[P] = new_acct
+    try:
+        rows = [a for a in G.get_snapshot()["accounts"]
+                if G.norm_phone(a["phone"]) == P]
+        check("dup: snapshot one row, authorized wins",
+              len(rows) == 1 and rows[0]["authorized"] is True, rows)
+    finally:
+        G.ACCOUNTS.clear()
+
+
+asyncio.run(test_duplicate_phone_entries())
+
+
+
+# --------------------------------------- extra code after finish / pool resume
+async def test_no_extra_code_after_finish():
+    P = "263700900002"
+    RK = "20261229013459000"
+    sent = []
+    class C(FakeGuardClient):
+        async def send_code_request(self, phone):
+            sent.append(phone)
+            return types.SimpleNamespace(phone_code_hash="h2")
+    real_report = G.report_onboard
+    reports = []
+    G.report_onboard = lambda ph, st, detail="": reports.append(st)
+    G.ACCOUNTS.clear()
+    acct = G.Acct(P)
+    acct.authorized = True
+    acct.client = C(P)
+    acct.onboard_done_record = RK
+    acct.onboard_code_used = (RK, 1, "123456")
+    G.ACCOUNTS[P] = acct
+    try:
+        # Stale snapshot: same finished record, code_received again.
+        await G.process_onboard({"onboard": [{
+            "phone": P, "state": "code_received", "code": "123456",
+            "submit_seq": 1, "created_at": RK, "device_pool": "macos"}]})
+        check("extra-code: stale finished record sends no code", sent == [], sent)
+        check("extra-code: panel client not dropped",
+              acct.client is not None and acct.authorized is True)
+        # Wake directive replay for the finished record.
+        ok = await G.execute_directive("onboard_code", P, RK,
+                                       {"onboard": []})
+        check("extra-code: directive replay skipped", ok is True and sent == [])
+        # Authorized acct, unknown record, code_received without hash:
+        # still no resend.
+        acct.onboard_done_record = None
+        acct.onboard_code_used = None
+        acct.onboard_last_send_at = 0
+        await G.process_onboard({"onboard": [{
+            "phone": P, "state": "code_received", "code": "654321",
+            "submit_seq": 2, "created_at": "20261229020000000"}]})
+        check("extra-code: authorized acct never re-requests code",
+              sent == [], sent)
+    finally:
+        G.report_onboard = real_report
+        G.ACCOUNTS.clear()
+    # Bot resume updates device_pool (source-level, flow covered live).
+    _bot_src = open(os.path.join(MERGED_DIR, "bot.py"), encoding="utf-8").read()
+    check("pool: resumed flow updates device_pool",
+          'rec["device_pool"] = _pool' in _bot_src)
+
+
+asyncio.run(test_no_extra_code_after_finish())
+
+
+
+# --------------------------------------- preclean + adopt heal retained
+async def test_preclean_and_adopt_heal():
+    import main as PANEL
+    P = "263700900003"
+    RK = "20261229015500000"
+    # Wake send-code: preclean hook runs once per record, ACCOUNTS
+    # entry reset, then code requested on the fresh entry.
+    cleaned = []
+    async def fake_preclean(phone):
+        cleaned.append(phone)
+        return 1
+    sent = []
+    class C(FakeGuardClient):
+        async def send_code_request(self, phone):
+            sent.append(phone)
+            return types.SimpleNamespace(phone_code_hash="h9")
+    real_hook = G.PRE_ONBOARD_CLEANUP
+    real_ensure = G._ensure_onboard_client
+    real_report = G.report_onboard
+    G.PRE_ONBOARD_CLEANUP = fake_preclean
+    async def fake_ensure(acct):
+        acct.client = C(P, authorized=False)
+        acct.onboard_client = acct.client
+    G._ensure_onboard_client = fake_ensure
+    G.report_onboard = lambda ph, st, detail="": None
+    G.ACCOUNTS.clear()
+    old = G.Acct(P, "旧名")
+    old.authorized = True
+    old.client = FakeGuardClient(P)
+    old.onboard_device_pool = "macos"
+    G.ACCOUNTS[P] = old
+    try:
+        await G.execute_directive("onboard_code", P, RK,
+            {"onboard": [{"phone": P, "device_pool": "macos",
+                          "state": "pending_send"}]})
+        check("preclean: hook ran before send", cleaned == [P], cleaned)
+        check("preclean: ACCOUNTS entry reset",
+              G.ACCOUNTS[P] is not old and sent == [P],
+              (G.ACCOUNTS.get(P), sent))
+        check("preclean: pool preserved on fresh entry",
+              G.ACCOUNTS[P].onboard_device_pool == "macos")
+        # Same record replay: no second preclean, no second code.
+        await G.execute_directive("onboard_code", P, RK,
+            {"onboard": [{"phone": P, "device_pool": "macos",
+                          "state": "pending_send"}]})
+        check("preclean: once per record", cleaned == [P] and sent == [P],
+              (cleaned, sent))
+    finally:
+        G.PRE_ONBOARD_CLEANUP = real_hook
+        G._ensure_onboard_client = real_ensure
+        G.report_onboard = real_report
+        G.ACCOUNTS.clear()
+    # Finish with panel client never authorized: temp retained, no
+    # fake done; ensure heal re-saves and adopts.
+    reports = []
+    saves = []
+    good = FakeGuardClient(P)
+    state = {"authorized": False}
+    async def provider(phone):
+        return good if state["authorized"] else None
+    def fake_save(*a, **k):
+        saves.append(a[0])
+        return "acct-heal-id"
+    real_save = G.ONBOARD_SAVE
+    G.CLIENT_PROVIDER = provider
+    G.ONBOARD_SAVE = fake_save
+    G.report_onboard = lambda ph, st, detail="": reports.append(st)
+    acct = G.Acct(P)
+    acct.client = FakeGuardClient(P)
+    acct.onboard_client = acct.client
+    with open(acct.session_name + ".session", "wb") as fh:
+        fh.write(b"TEMP")
+    G.ACCOUNTS[P] = acct
+    try:
+        await G._finish_onboard(acct)
+        check("adopt-fail: no fake done report", "done" not in reports,
+              reports)
+        check("adopt-fail: temp session retained",
+              acct.onboard_tmp_retained is True
+              and os.path.exists(acct.session_name + ".session"))
+        check("adopt-fail: unauthorized, no client",
+              acct.authorized is False and acct.client is None)
+        # Heal: panel becomes authorized, ensure re-saves + adopts.
+        state["authorized"] = True
+        acct.adopt_next_at = 0
+        data = {"accounts": [{"phone": P, "name": ""}], "onboard": [],
+                "per_account": {}, "removed": []}
+        await G.ensure_clients(data)
+        check("adopt-heal: re-adopted and authorized",
+              acct.authorized is True and acct.client is good)
+        check("adopt-heal: temp cleaned after success",
+              acct.onboard_tmp_retained is False
+              and not os.path.exists(acct.session_name + ".session"))
+    finally:
+        G.ONBOARD_SAVE = real_save
+        G.report_onboard = real_report
+        G.CLIENT_PROVIDER = None
+        G.ACCOUNTS.clear()
+    # Panel preclean: log_out + delete every old meta/session.
+    panel_tmp = tempfile.mkdtemp(prefix="preclean-")
+    real_sessions = PANEL.SESSIONS_DIR
+    PANEL.SESSIONS_DIR = panel_tmp
+    logged_out = []
+    class LC(FakeGuardClient):
+        async def log_out(self):
+            logged_out.append(self._phone)
+    real_ensure_client = PANEL._ensure_client_locked
+    async def fake_panel_ensure(account_id):
+        return LC(P)
+    PANEL._ensure_client_locked = fake_panel_ensure
+    try:
+        for aid in ("old-1", "old-2"):
+            with open(os.path.join(panel_tmp, aid + ".session"), "wb") as fh:
+                fh.write(b"x")
+            PANEL.save_meta(aid, {"phone": P, "created_at": 1000})
+        n = await PANEL.guardian_preclean_panel_account(P)
+        check("preclean panel: both old sessions cleaned", n == 2, n)
+        check("preclean panel: logged out server-side",
+              logged_out == [P, P], logged_out)
+        check("preclean panel: metas gone",
+              PANEL._account_ids_by_phone(P) == [])
+    finally:
+        PANEL._ensure_client_locked = real_ensure_client
+        PANEL.SESSIONS_DIR = real_sessions
+        shutil.rmtree(panel_tmp, ignore_errors=True)
+    # Deadlock regression (2026-12-29): old meta exists but no live
+    # client in the dict, so preclean must reconnect under the
+    # client lock. The real ensure path (no session file -> None)
+    # used to re-acquire the same lock and hang forever with no
+    # log line; it must now finish promptly.
+    panel_tmp = tempfile.mkdtemp(prefix="preclean-dl-")
+    PANEL.SESSIONS_DIR = panel_tmp
+    real_create = PANEL.create_client
+    PANEL.create_client = lambda *a, **k: FakeGuardClient(P, authorized=False)
+    try:
+        PANEL.save_meta("old-dl", {"phone": P, "created_at": 1000})
+        with open(os.path.join(panel_tmp, "old-dl.session"), "wb") as fh:
+            fh.write(b"x")
+        PANEL.clients.pop("old-dl", None)
+        n = await asyncio.wait_for(
+            PANEL.guardian_preclean_panel_account(P), timeout=5)
+        check("preclean deadlock: reconnect-under-lock cleaned",
+              n == 1 and PANEL._account_ids_by_phone(P) == [], n)
+        # Hung log_out must time out, not wedge the flow.
+        class Hang(FakeGuardClient):
+            async def log_out(self):
+                await asyncio.sleep(60)
+            async def disconnect(self):
+                pass
+        PANEL.save_meta("old-hang", {"phone": P, "created_at": 1000})
+        with open(os.path.join(panel_tmp, "old-hang.session"), "wb") as fh:
+            fh.write(b"x")
+        PANEL.clients["old-hang"] = Hang(P)
+        real_to = PANEL.PRECLEAN_LOGOUT_TIMEOUT
+        PANEL.PRECLEAN_LOGOUT_TIMEOUT = 0.1
+        try:
+            n = await asyncio.wait_for(
+                PANEL.guardian_preclean_panel_account(P), timeout=5)
+        finally:
+            PANEL.PRECLEAN_LOGOUT_TIMEOUT = real_to
+        check("preclean hang: logout timeout still cleans",
+              n == 1 and PANEL._account_ids_by_phone(P) == [], n)
+    finally:
+        PANEL.create_client = real_create
+        PANEL.clients.pop("old-dl", None)
+        PANEL.clients.pop("old-hang", None)
+        PANEL.SESSIONS_DIR = real_sessions
+        shutil.rmtree(panel_tmp, ignore_errors=True)
+    # Hung preclean hook must not wedge send-code under
+    # _ONBOARD_LOCK: timeout, then the code still goes out.
+    async def hanging_preclean(phone):
+        await asyncio.sleep(60)
+    sent2 = []
+    class C2(FakeGuardClient):
+        async def send_code_request(self, phone):
+            sent2.append(phone)
+            return types.SimpleNamespace(phone_code_hash="h10")
+    G.PRE_ONBOARD_CLEANUP = hanging_preclean
+    async def fake_ensure2(acct):
+        acct.client = C2(P, authorized=False)
+        acct.onboard_client = acct.client
+    G._ensure_onboard_client = fake_ensure2
+    G.report_onboard = lambda ph, st, detail="": None
+    real_hook_to = G.PRE_ONBOARD_CLEANUP_TIMEOUT
+    G.PRE_ONBOARD_CLEANUP_TIMEOUT = 0.1
+    G.ACCOUNTS.clear()
+    G.ACCOUNTS[P] = G.Acct(P)
+    try:
+        await asyncio.wait_for(
+            G.execute_directive("onboard_code", P, "20261229020900000",
+                {"onboard": [{"phone": P, "device_pool": "macos",
+                              "state": "pending_send"}]}),
+            timeout=5)
+        check("preclean hang: code still sent after hook timeout",
+              sent2 == [P], sent2)
+    finally:
+        G.PRE_ONBOARD_CLEANUP_TIMEOUT = real_hook_to
+        G.PRE_ONBOARD_CLEANUP = real_hook
+        G._ensure_onboard_client = real_ensure
+        G.report_onboard = real_report
+        G.ACCOUNTS.clear()
+
+
+asyncio.run(test_preclean_and_adopt_heal())
+
+
+
+# --------------------------------------- onboard self code/device alerts
+async def test_onboard_self_alerts():
+    import time as _time
+    from datetime import datetime, timedelta, timezone
+    P = "263700900888"
+    acct = G.Acct(P)
+    G.ACCOUNTS[P] = acct
+    alerts = []
+    real_alert, real_sync, real_push = (G.alert_code_request,
+                                        G.sync_new_device, G.send_push_alert)
+    G.alert_code_request = lambda a, eid: alerts.append(eid)
+    synced = []
+    G.sync_new_device = lambda a, auth: synced.append(str(auth.hash)) or True
+    G.send_push_alert = lambda *a, **k: None
+    now = datetime.now(timezone.utc)
+    def _auth(h, created, current=False):
+        return types.SimpleNamespace(
+            hash=h, device_model="Desktop", platform="Windows",
+            system_version="Windows 10", app_name="Zii Guardian API",
+            app_version="5.10.1 x64", ip="1.2.3.4", country="US",
+            region="", date_created=created, date_active=now,
+            current=current)
+    auths = [_auth(1, now, current=True),
+             _auth(2, now - timedelta(hours=1)),   # pre-onboard leftover
+             _auth(3, now)]                        # external, in window
+    class C(FakeGuardClient):
+        async def __call__(self, request):
+            return types.SimpleNamespace(authorizations=auths)
+        async def get_messages(self, entity, limit=5):
+            return [types.SimpleNamespace(
+                id=42, date=now,
+                raw_text="Login code: 12345. Do not give this code"),
+                types.SimpleNamespace(
+                id=43, date=now,
+                raw_text="Login code: 67890. Do not give this code")]
+    acct.client = C(P)
+    acct.authorized = True
+    try:
+        G._begin_onboard_window(acct)
+        G._note_onboard_code_sent(acct)
+        acct.onboard_finished_at = _time.time()
+        G.save_account_state(P, {"sessions": {"1": "hash=1"},
+                                 "pending": {}})
+        await G.check_once(acct)
+        check("onboard self: pre-existing device silent, external alerts",
+              synced == ["3"], synced)
+        check("onboard self: own code suppressed, second code alerts",
+              alerts == [43], alerts)
+        # Handler path: quota exhausted -> external code alerts too.
+        handler = G.make_code_handler(acct)
+        await handler(types.SimpleNamespace(
+            id=44, date=now,
+            raw_text="Login code: 11111. Do not give this code"))
+        check("onboard self: handler external code alerts",
+              alerts == [43, 44], alerts)
+        # No window: nothing suppressed.
+        acct2 = G.Acct(P)
+        check("onboard self: no window no suppression",
+              G._consume_onboard_self_code(acct2) is False
+              and G._is_onboard_preexisting_device(
+                  acct2, auths[1]) is False)
+    finally:
+        G.alert_code_request, G.sync_new_device, G.send_push_alert = (
+            real_alert, real_sync, real_push)
+        G.ACCOUNTS.pop(P, None)
+
+
+asyncio.run(test_onboard_self_alerts())
+
+
 print("\ntest_merged: %d passed, %d failed" % (passed, failed))
 shutil.rmtree(_TMP, ignore_errors=True)
 sys.exit(1 if failed else 0)
+
+
 
