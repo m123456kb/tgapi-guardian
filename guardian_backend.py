@@ -581,26 +581,67 @@ class GuardianBackend:
         self._wake_bot("")
         return True
 
+    def _orphan_evidence(self, phone):
+        """True when something on this panel still belongs to phone
+        even though it is in neither the state accounts list nor the
+        onboard records (孤儿账号: 交接竞态后只剩守护名单/面板会话,
+        面板详情页能打开却删不掉). Any ONE of these is reliable
+        evidence the number is really ours, so deleting it cannot be
+        a typo wiping a stranger:
+        - leftover acct:<phone>:* state keys (settings/pending/…);
+        - a panel session/meta for the phone (bot.panel_account_exists,
+          wired by main.py to find_account_id_by_phone);
+        - the guardian's in-memory ACCOUNTS still carries it (lazy
+          import: guardian imports this module, so a top-level import
+          would be circular; at call time it is fully loaded).
+        A number with none of these stays undeletable (False)."""
+        try:
+            if self.state.keys("acct:%s:" % phone):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        fn = getattr(self.bot, "panel_account_exists", None)
+        if callable(fn):
+            try:
+                if fn(phone):
+                    return True
+            except Exception:  # noqa: BLE001
+                pass
+        try:
+            import guardian as _guardian
+            if any(gs.normalize_phone(k) == phone
+                   for k in list(_guardian.ACCOUNTS)):
+                return True
+        except Exception:  # noqa: BLE001
+            pass
+        return False
+
     def remove_account(self, phone):
         """Remove a guarded account (Worker /guard-remove): delete its
         records (delete_account_data removes ALL acct:<phone>: keys,
         including sustain/flood — the step-2 fix over the Worker's
         fixed list), drop it from the accounts list and write the
         tombstone; the guardian then drops the panel session via
-        cleanup_accounts."""
+        cleanup_accounts (log out + delete session file/meta, also
+        for tombstoned phones no longer in ACCOUNTS).
+
+        Also removes accounts that never made it into the state
+        accounts list: failed onboards (only an onboard record) and
+        orphans (only guardian/panel traces left, see
+        _orphan_evidence). A completely unknown number returns False
+        so a typo cannot tombstone a stranger."""
         phone = gs.normalize_phone(phone)
         if not phone:
             return False
-        if not self._account_exists(phone):
-            # 没加成功的号：还没注册进 accounts，只有 onboard 记录
-            # （和守护端一个未授权 client）。删掉 onboard 记录 +
-            # 写墓碑，守护端 cleanup 就会把 client 清掉。
-            try:
-                onboard = gs.get_onboard_list(self.state)
-                if not any(gs.normalize_phone(o.get("phone")) == phone
-                           for o in onboard if isinstance(o, dict)):
-                    return False
-
+        try:
+            onboard = gs.get_onboard_list(self.state)
+            has_onboard = any(
+                gs.normalize_phone(o.get("phone")) == phone
+                for o in onboard if isinstance(o, dict))
+            if not (self._account_exists(phone) or has_onboard
+                    or self._orphan_evidence(phone)):
+                return False
+            if has_onboard:
                 def _drop_onboard(lst):
                     return {"next": [o for o in lst
                                      if gs.normalize_phone(
@@ -608,14 +649,6 @@ class GuardianBackend:
                             "result": True}
 
                 gs.mutate_onboard_list(self.state, _drop_onboard)
-                gs.delete_account_data(self.state, phone)
-                gs.add_removed(self.state, phone)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("remove_account %s failed: %s", phone, exc)
-                return False
-            self._wake_bot("")
-            return True
-        try:
             gs.delete_account_data(self.state, phone)
 
             def _drop(lst):

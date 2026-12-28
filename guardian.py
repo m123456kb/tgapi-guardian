@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.9)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.10)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -226,7 +226,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.9"
+VERSION = "v0.7.10"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -766,6 +766,18 @@ async def execute_directive(kind: str, phone: str, ident: str, data: dict | None
     the shared apply_* helpers find the item already handled and do
     nothing. Returns True if the directive was applied (or was already
     applied); False leaves it to the /pending poll."""
+    if kind in ("onboard_qr", "onboard_code"):
+        # Mini App 设备类型在 onboard 记录里；唤醒路径先于 process_onboard
+        # 建临时 client，必须先把 device_pool 读到 acct 上，否则选了
+        # macOS 也会用默认档案登录（2026-12-29 实测）。
+        _acct0 = ACCOUNTS.get(phone)
+        if _acct0 is None:
+            _acct0 = Acct(phone, "")
+            ACCOUNTS[phone] = _acct0
+        for _o in (data or {}).get("onboard", []) or []:
+            if norm_phone(_o.get("phone", "")) == norm_phone(phone):
+                _acct0.onboard_device_pool = str(_o.get("device_pool") or "")
+                break
     if kind == "onboard_qr":
         # QR start order carried by the wake-up (v0.5.27): start the
         # QR task now instead of waiting for the KV write to reach
@@ -2820,6 +2832,7 @@ async def _finish_onboard(acct: Acct) -> None:
             except Exception:  # noqa: BLE001
                 pass
         else:
+            acct.authorized = False
             log.warning("[%s] Onboarded but the panel client is not available yet; monitoring starts on the next cycle.", acct.phone)
     else:
         # No panel account was created: keep the account unmonitored
@@ -3135,7 +3148,7 @@ async def ensure_clients(data: dict) -> None:
     phone with no panel account is warned once + alerted, and retried
     on later cycles (the Acct is popped so the retry is not skipped).
     Onboarding accounts are handled by process_onboard instead."""
-    onboard_phones = {str(o.get("phone", "")) for o in data.get("onboard", []) or []}
+    onboard_phones = {norm_phone(o.get("phone", "")) for o in data.get("onboard", []) or []}
     warned = getattr(ensure_clients, "_warned", set())
     for entry in data.get("accounts", []) or []:
         phone = norm_phone(entry.get("phone", ""))
@@ -3148,7 +3161,25 @@ async def ensure_clients(data: dict) -> None:
             new_name = str(entry.get("name", "") or "")
             if ACCOUNTS[phone].name != new_name:
                 ACCOUNTS[phone].name = new_name
-        if phone in ACCOUNTS or phone in onboard_phones:
+        if phone in onboard_phones:
+            continue
+        if phone in ACCOUNTS:
+            _ex = ACCOUNTS[phone]
+            if _ex.authorized and _ex.client is not None:
+                continue
+            if getattr(_ex, "onboard_client", None) is not None:
+                continue  # 正在添加流程中，不抢临时 client
+            # 已在 ACCOUNTS 但无会话/未授权（交接竞态后卡死）：每轮重试
+            # 面板 client 自愈，否则面板永远显示「没有该账号的会话」。
+            try:
+                _pc = await _panel_client(phone)
+                if _pc is not None and await _pc.is_user_authorized():
+                    _attach_guardian_handlers(_ex, _pc)
+                    _ex.client = _pc
+                    _ex.authorized = True
+                    log.info("[%s] Panel client re-adopted, monitoring resumed.", phone)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[%s] Panel client re-adopt failed: %s", phone, exc)
             continue
         acct = Acct(phone, str(entry.get("name", "") or ""))
         ACCOUNTS[phone] = acct
@@ -3189,10 +3220,34 @@ async def cleanup_accounts(data: dict) -> None:
     file + meta) — this function never touches panel session files.
     The guardian's _drop_onboard_client is NOT used for removed guarded
     accounts: it would disconnect the panel's client, which the panel
-    owns; the panel's removal hook handles its own teardown."""
+    owns; the panel's removal hook handles its own teardown.
+
+    A tombstoned phone that is NOT in ACCOUNTS (ensure_clients popped
+    it for having no panel client, or it was an orphan) still gets its
+    panel session logged out + files deleted via REMOVE_PANEL_ACCOUNT
+    — otherwise 删除账号 only wrote the tombstone and the session file
+    stayed on disk, so re-login collided with the leftovers. Each
+    tombstone is handled once (remembered until it leaves the removed
+    list / re-enters onboarding, so a re-add + re-delete works)."""
     removed = {norm_phone(r) for r in (data.get("removed", []) or [])}
     onboard_phones = {norm_phone(o.get("phone", "")) for o in data.get("onboard", []) or []}
     listed = {norm_phone(a.get("phone", "")) for a in data.get("accounts", []) or []}
+    handled = getattr(cleanup_accounts, "_panel_removed", set())
+    handled &= removed - onboard_phones
+    for phone in sorted(removed - onboard_phones):
+        if phone in ACCOUNTS or phone in handled:
+            continue
+        if REMOVE_PANEL_ACCOUNT is None:
+            handled.add(phone)
+            continue
+        log.info("[%s] Removed account not in guardian list; removing its panel session/files.", phone)
+        try:
+            await _maybe_await(REMOVE_PANEL_ACCOUNT(phone))
+            handled.add(phone)
+        except Exception as exc:  # noqa: BLE001
+            # Not marked handled: retry next cycle until files are gone.
+            log.warning("[%s] Removing the panel account failed: %s", phone, exc)
+    cleanup_accounts._panel_removed = handled
     for phone in list(ACCOUNTS):
         acct = ACCOUNTS[phone]
         if getattr(acct, "qr_task", None) is not None and not acct.qr_task.done():
@@ -3203,6 +3258,8 @@ async def cleanup_accounts(data: dict) -> None:
             if REMOVE_PANEL_ACCOUNT is not None:
                 try:
                     await _maybe_await(REMOVE_PANEL_ACCOUNT(phone))
+                    handled.add(phone)
+                    cleanup_accounts._panel_removed = handled
                 except Exception as exc:  # noqa: BLE001
                     log.warning("[%s] Removing the panel account failed: %s", phone, exc)
             continue
