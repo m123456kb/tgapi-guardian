@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.10)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.11)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -226,7 +226,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.10"
+VERSION = "v0.7.11"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -2821,8 +2821,26 @@ async def _finish_onboard(acct: Acct) -> None:
         report_onboard(acct.phone, "done")
         # Adopt the panel's client for this account (created by the
         # panel with its device profile when ensure_client runs).
-        panel_client = await _panel_client(acct.phone)
-        if panel_client is not None:
+        # Verify authorization instead of trusting a non-None client:
+        # a stale/unauthorized panel client adopted blindly left the
+        # panel showing 会话未授权 with has_client=True. Retry the
+        # provider a few times (ensure_client drops an unauthorized
+        # cached client and reconnects from the new session file).
+        panel_client = None
+        panel_authorized = False
+        for _attempt in range(3):
+            panel_client = await _panel_client(acct.phone)
+            if panel_client is not None:
+                try:
+                    panel_authorized = bool(
+                        await panel_client.is_user_authorized())
+                except Exception:  # noqa: BLE001
+                    panel_authorized = False
+                if panel_authorized:
+                    break
+            if _attempt < 2:
+                await asyncio.sleep(1)
+        if panel_client is not None and panel_authorized:
             acct.client = panel_client
             _attach_guardian_handlers(acct, panel_client)
             acct.authorized = True
@@ -2832,8 +2850,9 @@ async def _finish_onboard(acct: Acct) -> None:
             except Exception:  # noqa: BLE001
                 pass
         else:
+            acct.client = panel_client
             acct.authorized = False
-            log.warning("[%s] Onboarded but the panel client is not available yet; monitoring starts on the next cycle.", acct.phone)
+            log.warning("[%s] Onboarded but the panel client is not authorized yet; ensure_clients will retry adoption.", acct.phone)
     else:
         # No panel account was created: keep the account unmonitored
         # and tell the owner to re-add it. The temp session file is
@@ -2893,9 +2912,14 @@ async def _ensure_onboard_client(acct: Acct) -> None:
         if _device:
             _kwargs = {k: _device[k] for k in
                        ("device_model", "system_version", "app_version",
-                        "lang_pack", "system_lang_code") if _device.get(k)}
+                        "system_lang_code") if _device.get(k)}
         client = TelegramClient(acct.session_name, _api_id, _api_hash,
                        proxy=tg_proxy.telethon_proxy(), **_kwargs)
+        if _device and _device.get("lang_pack"):
+            try:
+                client._init_request.lang_pack = _device["lang_pack"]
+            except Exception:
+                pass
         client.add_event_handler(make_code_handler(acct), events.NewMessage(from_users=777000))
         await client.connect()
         acct.client = client
@@ -3162,7 +3186,13 @@ async def ensure_clients(data: dict) -> None:
             if ACCOUNTS[phone].name != new_name:
                 ACCOUNTS[phone].name = new_name
         if phone in onboard_phones:
-            continue
+            _cur = ACCOUNTS.get(phone)
+            # A lingering onboard record must not block self-heal of an
+            # already-registered account that ended up unauthorized
+            # with no live onboard client (交接后卡会话未授权).
+            if not (_cur is not None and not _cur.authorized
+                    and getattr(_cur, "onboard_client", None) is None):
+                continue
         if phone in ACCOUNTS:
             _ex = ACCOUNTS[phone]
             if _ex.authorized and _ex.client is not None:
@@ -3177,6 +3207,7 @@ async def ensure_clients(data: dict) -> None:
                     _attach_guardian_handlers(_ex, _pc)
                     _ex.client = _pc
                     _ex.authorized = True
+                    _ex._dead_alerted = False
                     log.info("[%s] Panel client re-adopted, monitoring resumed.", phone)
             except Exception as exc:  # noqa: BLE001
                 log.warning("[%s] Panel client re-adopt failed: %s", phone, exc)
@@ -3632,8 +3663,6 @@ async def guardian_main() -> None:
             check_interval = FAST_CHECK_INTERVAL if fast_check_active() else CHECK_INTERVAL
             for phone in list(ACCOUNTS):
                 acct = ACCOUNTS[phone]
-                if not acct.authorized:
-                    continue
                 # The panel owns the connection: re-resolve its client
                 # every cycle (the panel may have reconnected / swapped
                 # it after a disconnect). Never reconnect the panel's

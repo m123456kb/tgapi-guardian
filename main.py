@@ -6621,6 +6621,25 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
         account_id = existing_id or str(uuid.uuid4())
         if not is_safe_account_id(account_id):
             account_id = str(uuid.uuid4())
+        # Hold the per-account client lock for the whole swap: a
+        # concurrent ensure_client (dashboard/provider) creating a
+        # client from the OLD session file while we replace it leaves
+        # two live clients on colliding auth keys -> the new session
+        # dies with AuthKeyDuplicated and the panel shows 会话未授权.
+        async with get_client_lock(account_id):
+            return await _guardian_onboard_save_locked(
+                clean, name, tmp_session_base, api_id, api_hash,
+                device, added_by, account_id)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _guardian_onboard_save_locked(phone, name, tmp_session_base,
+                                        api_id, api_hash, device,
+                                        added_by, account_id):
+    try:
+        src = tmp_session_base + ".session"
+        clean = phone
         old_meta = load_meta(account_id)
         old_client = clients.pop(account_id, None)
         if old_client is not None:
