@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.10)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.11)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -226,7 +226,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.10"
+VERSION = "v0.7.11"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -272,6 +272,15 @@ DEVICE_PROVIDER = None  # callable(pool) -> device dict | None
 ONBOARD_SAVE = None
 REMOVE_PANEL_ACCOUNT = None
 PANEL_ACCOUNT_ID = None
+# PRE_ONBOARD_CLEANUP: async callable(phone) -> int. Before a fresh
+# login code is requested for a phone, log out + delete every old
+# panel session/meta for it (owner rule 2026-12-29: 点发送验证码先把
+# 旧会话注销清理干净再登录). Returns how many were cleaned.
+PRE_ONBOARD_CLEANUP = None
+# Hard cap on the pre-send cleanup: it runs under
+# _ONBOARD_LOCK, so a hung log_out there used to wedge
+# every later onboard flow with no log line at all.
+PRE_ONBOARD_CLEANUP_TIMEOUT = 20
 
 
 async def _maybe_await(value):
@@ -349,7 +358,8 @@ def _tmp_session_base(kind, phone):
 
 def _remove_tmp_session(base):
     """Delete a temp session file (+ journal) if it exists."""
-    for suffix in (".session", ".session-journal"):
+    for suffix in (".session", ".session-journal",
+                   ".session-wal", ".session-shm"):
         try:
             if os.path.exists(base + suffix):
                 os.remove(base + suffix)
@@ -448,6 +458,32 @@ class Acct:
         # (the tuple holds the secret itself, for comparison).
         self.onboard_code_used = None
         self.onboard_password_used = None
+        # Record key of the onboard flow currently being driven and
+        # of the last one that finished: a stale /pending snapshot
+        # (fetched before _finish_onboard cleared the record) must
+        # never re-drive a finished record - it re-sent a login code
+        # and dropped the freshly adopted panel client (2026-12-29).
+        self.onboard_current_record = None
+        self.onboard_done_record = None
+        # Record key whose pre-send cleanup already ran (once per flow).
+        self.precleaned_record = None
+        # Onboard self-alert window: our own login generates a 777000
+        # code + a new session, and preclean may leave a pre-existing
+        # session that is not in the baseline. Code events are
+        # suppressed only up to the number of codes WE sent in the
+        # window (a second code is external and alerts); sessions
+        # created before the window are pre-existing, not new devices.
+        self.onboard_started_at = 0.0
+        self.onboard_finished_at = 0.0
+        self.onboard_self_code_sends = 0
+        self.onboard_self_code_suppressed = 0
+        # 交接后 panel client 未授权时保留临时会话文件,ensure 重试时
+        # 用它重新 save+收养,而不是只对着死面板会话空转。
+        self.onboard_tmp_retained = False
+        self.adopt_retry_count = 0
+        self.adopt_retry_log_at = 0.0
+        self.adopt_next_at = 0.0
+        self.device_pool_used = ""  # pool the live onboard client was built with
         # submit_seq of the record snapshot being processed, so
         # report_onboard can name the submission a verdict is for.
         self.onboard_submit_seq = None
@@ -816,19 +852,28 @@ async def execute_directive(kind: str, phone: str, ident: str, data: dict | None
         if acct is None:
             acct = Acct(phone, "")
             ACCOUNTS[phone] = acct
+        log.info("[%s] SMS code order received from the wake-up message.", phone)
         async with _ONBOARD_LOCK:
+            if ident and ident == getattr(acct, "onboard_done_record", None):
+                log.info("[%s] SMS code order for a finished record, skipping.", phone)
+                return True
+            acct.onboard_current_record = ident
             if acct.onboard_code_record == ident and acct.onboard_code_hash:
                 log.info("[%s] SMS code already requested for this record, skipping.", phone)
                 return True
-            if time.time() - getattr(acct, "onboard_last_send_at", 0) < 60:
+            if time.time() - getattr(acct, "onboard_last_send_at", 0) < 60 \
+                    and getattr(acct, "precleaned_record", None) == ident:
                 log.info("[%s] SMS code sent <60s ago, skipping duplicate send.", phone)
                 return True
+            # 点发送验证码:先注销清理旧会话再登录(每流程一次)。
+            acct = await _preclean_before_send(acct, ident)
             try:
                 await _ensure_onboard_client(acct)
                 if await acct.client.is_user_authorized():
                     await _finish_onboard(acct)
                     return True
                 sent = await acct.client.send_code_request(phone)
+                _note_onboard_code_sent(acct)
                 acct.onboard_code_hash = sent.phone_code_hash
                 acct.onboard_last_send_at = time.time()
                 acct.onboard_code_record = ident
@@ -954,6 +999,90 @@ def make_wakeup_handler(bot_id: int):
     return on_wakeup
 
 
+ONBOARD_SELF_GRACE_SECONDS = 600
+
+
+def _begin_onboard_window(acct: Acct) -> None:
+    now = time.time()
+    if not acct.onboard_started_at or (
+            acct.onboard_finished_at
+            and acct.onboard_finished_at >= acct.onboard_started_at):
+        acct.onboard_started_at = now
+        acct.onboard_finished_at = 0.0
+        acct.onboard_self_code_sends = 0
+        acct.onboard_self_code_suppressed = 0
+
+
+def _note_onboard_code_sent(acct: Acct) -> None:
+    _begin_onboard_window(acct)
+    acct.onboard_self_code_sends += 1
+
+
+def _consume_onboard_self_code(acct: Acct, msg_ts=None) -> bool:
+    """True if this 777000 code is one we requested during onboard.
+
+    Quota = codes we sent this window, so an external request in the
+    same window (one code more than we sent) still alerts. The
+    message must date from the window (60 s clock slack); after
+    finish, only messages dated up to finish+60 s count, however
+    late the poll discovers them."""
+    started = getattr(acct, "onboard_started_at", 0.0)
+    if not started:
+        return False
+    if acct.onboard_self_code_suppressed >= acct.onboard_self_code_sends:
+        return False
+    finished = getattr(acct, "onboard_finished_at", 0.0)
+    now = time.time()
+    if finished and now > finished + ONBOARD_SELF_GRACE_SECONDS:
+        return False
+    ts = msg_ts if msg_ts is not None else now
+    if ts < started - 60:
+        return False
+    if finished and ts > finished + 60:
+        return False
+    acct.onboard_self_code_suppressed += 1
+    log.info("[%s] Onboard self code suppressed (no alert).", acct.phone)
+    return True
+
+
+def _is_onboard_preexisting_device(acct: Acct, auth) -> bool:
+    """Session created before this onboard window started = it was
+    already there (preclean leftover / not in a stale baseline), not
+    a new-device login. Sessions created during the window are NOT
+    covered: our own is current (excluded in check_once), any other
+    is external and must alert."""
+    started = getattr(acct, "onboard_started_at", 0.0)
+    if not started:
+        return False
+    finished = getattr(acct, "onboard_finished_at", 0.0)
+    if finished and time.time() > finished + ONBOARD_SELF_GRACE_SECONDS:
+        return False
+    created = getattr(auth, "date_created", None)
+    try:
+        return created is not None and created.timestamp() < started - 60
+    except Exception:
+        return False
+
+
+def note_panel_login_window(phone: str, code_sent: bool = False,
+                            finished: bool = False) -> None:
+    """Panel /admin/send_code + /admin/verify drive their own login
+    outside process_onboard; mark the same self-alert window on the
+    guardian entry so adoption does not re-alert our own code/device."""
+    phone = norm_phone(phone)
+    if not phone:
+        return
+    acct = ACCOUNTS.get(phone)
+    if acct is None:
+        acct = Acct(phone, "")
+        ACCOUNTS[phone] = acct
+    _begin_onboard_window(acct)
+    if code_sent:
+        acct.onboard_self_code_sends += 1
+    if finished:
+        acct.onboard_finished_at = time.time()
+
+
 def make_code_handler(acct: Acct):
     """Real-time handler for Telegram's own login-code messages (777000),
     bound to one account's client.
@@ -983,6 +1112,15 @@ def make_code_handler(acct: Acct):
             if time.time() < acct.suppress_until:
                 return  # code messages generated by our own freeze, ignore them
             msg_id = getattr(event, "id", None)
+            if msg_id is not None and msg_id in acct.seen_code_messages:
+                return
+            if _looks_like_login_code(text):
+                _d = getattr(event, "date", None)
+                _ts = _d.timestamp() if _d is not None else None
+                if _consume_onboard_self_code(acct, _ts):
+                    if msg_id is not None:
+                        acct.seen_code_messages.add(msg_id)
+                    return
             if msg_id is not None:
                 if msg_id in acct.seen_code_messages:
                     return
@@ -1276,6 +1414,14 @@ async def check_once(acct: Acct) -> None:
         if not by_hash[h].current
     )
     gone_hashes = sorted(set(known) - set(current))
+    # A pending entry for a pre-onboard session (alerted by an older
+    # run / stale baseline) is closed silently, not left to auto-revoke.
+    for h in list(pending):
+        if h in by_hash and _is_onboard_preexisting_device(acct, by_hash[h]):
+            pending.pop(h, None)
+            report_device_decision(acct, h, "allow")
+            log.info("[%s] Pre-onboard pending session closed silently: %s",
+                     acct.phone, current[h])
 
     if new_hashes:
         self_hashes = [h for h in new_hashes
@@ -1285,6 +1431,13 @@ async def check_once(acct: Acct) -> None:
             log.info("[%s] Flood self session suppressed (no alert): %s",
                      acct.phone, current[h])
         new_hashes = [h for h in new_hashes if h not in self_hashes]
+    if new_hashes:
+        pre_hashes = [h for h in new_hashes
+                      if _is_onboard_preexisting_device(acct, by_hash[h])]
+        for h in pre_hashes:
+            log.info("[%s] Pre-onboard session baselined silently "
+                     "(no alert): %s", acct.phone, current[h])
+        new_hashes = [h for h in new_hashes if h not in pre_hashes]
     if new_hashes:
         for h in new_hashes:
             auth = by_hash[h]
@@ -1391,6 +1544,8 @@ async def poll_777000(acct: Acct) -> None:
             continue  # stale code from before this check cycle
         text = getattr(m, "raw_text", None) or getattr(m, "text", None) or ""
         if not _looks_like_login_code(text):
+            continue
+        if _consume_onboard_self_code(acct, date.timestamp()):
             continue
         log.warning("[%s] 777000 poll caught a code the handler missed (id=%s).", acct.phone, msg_id)
         alert_code_request(acct, msg_id)
@@ -2632,8 +2787,10 @@ async def run_onboard_worker() -> None:
     while True:
         interval = POLL_INTERVAL
         try:
-            data = BACKEND.fetch_pending()
             async with _ONBOARD_LOCK:
+                # Fetch inside the lock: a snapshot taken before a
+                # submit finished must not be processed after it.
+                data = BACKEND.fetch_pending()
                 await process_onboard(data)
             if _has_active_onboard(data):
                 interval = ONBOARD_ACTIVE_INTERVAL
@@ -2656,6 +2813,7 @@ async def run_qr_onboard(acct: Acct) -> None:
     process_onboard cancels it when the onboard record disappears
     (停止扫码登录 button) or is cancelled (/cancel_add)."""
     phone = acct.phone
+    _begin_onboard_window(acct)
     try:
         await _ensure_onboard_client(acct)
         client = acct.client
@@ -2779,6 +2937,85 @@ def _ensure_qr_task(acct: Acct, item: dict) -> None:
     acct.qr_task = asyncio.create_task(run_qr_onboard(acct))
 
 
+async def _preclean_before_send(acct: Acct, record_key: str) -> Acct:
+    """Owner rule: 点「发送验证码」先查旧会话,有就注销清理干净再登录。
+
+    Runs once per onboard record (wake + poll paths share the marker):
+    the panel hook logs out + deletes every old panel session/meta for
+    the phone, the temp onboard session file is deleted, and the
+    ACCOUNTS entry is replaced with a fresh Acct (name / added_by /
+    device_pool / current record preserved) so no stale authorized
+    flag, dead client or old code hash leaks into the new flow.
+    Returns the Acct the caller must use from here on."""
+    if record_key and getattr(acct, "precleaned_record", None) == record_key:
+        return acct
+    phone = norm_phone(acct.phone)
+    cleaned = 0
+    if PRE_ONBOARD_CLEANUP is not None:
+        log.info("[%s] Pre-send cleanup of old panel sessions starting.", phone)
+        try:
+            cleaned = int(await asyncio.wait_for(
+                _maybe_await(PRE_ONBOARD_CLEANUP(phone)),
+                timeout=PRE_ONBOARD_CLEANUP_TIMEOUT) or 0)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("[%s] Pre-send cleanup of old panel sessions failed: %s",
+                        phone, exc)
+    # Drop whatever client the old entry held (panel client already
+    # logged out by the hook; temp onboard client just disconnects).
+    for _c in {id(c): c for c in (getattr(acct, "onboard_client", None),
+                                  acct.client) if c is not None}.values():
+        try:
+            await asyncio.wait_for(_c.disconnect(), timeout=5)
+        except Exception:  # noqa: BLE001
+            pass
+    _remove_tmp_session(acct.session_name)
+    fresh = Acct(phone, acct.name)
+    fresh.added_by = getattr(acct, "added_by", 0)
+    fresh.onboard_device_pool = getattr(acct, "onboard_device_pool", "")
+    fresh.onboard_current_record = record_key or getattr(
+        acct, "onboard_current_record", None)
+    fresh.onboard_submit_seq = getattr(acct, "onboard_submit_seq", None)
+    fresh.precleaned_record = record_key or None
+    _begin_onboard_window(fresh)
+    # Keep the done marker: a stale snapshot of the previous finished
+    # flow must still not re-drive (extra-code guard).
+    fresh.onboard_done_record = getattr(acct, "onboard_done_record", None)
+    ACCOUNTS[phone] = fresh
+    log.info("[%s] Pre-send cleanup done: %d old panel session(s) logged "
+             "out/removed, guardian entry reset.", phone, cleaned)
+    return fresh
+
+
+async def _adopt_panel_client(acct: Acct) -> bool:
+    """Resolve + verify the panel client for acct; adopt on success.
+
+    ensure_client (panel side) returns None for an unauthorized
+    session and used to fail silently, so a failed adoption looked
+    like 'ensure will retry' with no further log lines. Log every
+    outcome here (throttled by the caller in ensure_clients)."""
+    panel_client = await _panel_client(acct.phone)
+    if panel_client is None:
+        log.warning("[%s] Panel client adoption: provider returned None "
+                    "(no authorized panel session).", acct.phone)
+        return False
+    try:
+        ok = bool(await panel_client.is_user_authorized())
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] Panel client adoption: is_user_authorized "
+                    "failed: %s", acct.phone, exc)
+        return False
+    if not ok:
+        log.warning("[%s] Panel client adoption: client not authorized.",
+                    acct.phone)
+        return False
+    acct.client = panel_client
+    _attach_guardian_handlers(acct, panel_client)
+    acct.authorized = True
+    acct._dead_alerted = False
+    acct.adopt_retry_count = 0
+    return True
+
+
 async def _finish_onboard(acct: Acct) -> None:
     """The onboard client is now authorized: hand its session to the
     panel (ONBOARD_SAVE copies the temp session file into a panel
@@ -2788,10 +3025,14 @@ async def _finish_onboard(acct: Acct) -> None:
     Never uploads the session string anywhere (red line): the session
     file on the panel volume IS the persistence."""
     acct.authorized = True
+    _begin_onboard_window(acct)
+    acct.onboard_finished_at = time.time()
+    acct.onboard_done_record = (getattr(acct, "onboard_current_record", None)
+                                or acct.onboard_code_record)
     acct.onboard_code_hash = None
-    acct.onboard_code_record = None
-    acct.onboard_code_used = None
-    acct.onboard_password_used = None
+    # Keep onboard_code_record / *_used markers: clearing them let a
+    # stale snapshot re-drive this finished record (extra login code
+    # + panel client dropped). A new flow has a new record key.
     acct.onboard_client = None
     tmp_base = acct.session_name
     # Disconnect the temp client before its session file is copied
@@ -2803,54 +3044,74 @@ async def _finish_onboard(acct: Acct) -> None:
         except Exception:  # noqa: BLE001
             pass
     acct.client = None
-    account_id = None
-    if ONBOARD_SAVE is not None:
+    async def _save_to_panel():
+        if ONBOARD_SAVE is None:
+            return None
         try:
             api_id, api_hash = _creds(acct.phone)
-            account_id = await _maybe_await(ONBOARD_SAVE(
+            return await _maybe_await(ONBOARD_SAVE(
                 acct.phone, acct.name, tmp_base, api_id, api_hash,
                 getattr(acct, "device", None),
                 added_by=getattr(acct, "added_by", 0),
             ))
         except Exception as exc:  # noqa: BLE001
             log.error("[%s] Handing the onboarded session to the panel failed: %s", acct.phone, exc)
+            return None
+
+    account_id = await _save_to_panel()
     if account_id:
-        # The panel now owns the session file; the temp copy is deleted.
-        _remove_tmp_session(tmp_base)
         log.info("[%s] Onboarding complete, session handed to the panel (account %s).", acct.phone, account_id)
-        report_onboard(acct.phone, "done")
-        # Adopt the panel's client for this account (created by the
-        # panel with its device profile when ensure_client runs).
-        panel_client = await _panel_client(acct.phone)
-        if panel_client is not None:
-            acct.client = panel_client
-            _attach_guardian_handlers(acct, panel_client)
-            acct.authorized = True
+        # Adopt the panel's client and VERIFY authorization before
+        # reporting done: reporting done first sent the owner a fake
+        # 「已添加并开始监控」 while the panel showed 没有会话/未授权
+        # (2026-12-29). Between attempts re-save from the retained
+        # temp session (a copy taken before Telethon flushed, or a
+        # WAL sidecar left behind, leaves the panel file unauthorized
+        # forever — retrying the provider alone can never heal it).
+        adopted = False
+        for _attempt in range(6):
+            if await _adopt_panel_client(acct):
+                adopted = True
+                break
+            if _attempt < 5:
+                await asyncio.sleep(2)
+                account_id = await _save_to_panel() or account_id
+        if adopted:
+            acct.onboard_tmp_retained = False
+            _remove_tmp_session(tmp_base)
+            report_onboard(acct.phone, "done")
             try:
                 await upload_heartbeat(acct)
                 acct.last_heartbeat = time.time()
             except Exception:  # noqa: BLE001
                 pass
         else:
+            # Keep the temp session: ensure_clients retries save+adopt
+            # from it and registers + alerts only on real success.
+            acct.client = None
             acct.authorized = False
-            log.warning("[%s] Onboarded but the panel client is not available yet; monitoring starts on the next cycle.", acct.phone)
+            acct.onboard_tmp_retained = True
+            acct.adopt_next_at = time.time() + 30
+            log.warning("[%s] Onboarded but the panel client is still not "
+                        "authorized after retries; temp session retained, "
+                        "ensure_clients will retry save+adoption.",
+                        acct.phone)
+            report_onboard(acct.phone, "failed",
+                           "会话交接后未授权,正在自动重试")
     else:
-        # No panel account was created: keep the account unmonitored
-        # and tell the owner to re-add it. The temp session file is
-        # deleted by _drop_onboard_client below.
+        # No panel account was created: keep the temp session for the
+        # ensure_clients retry instead of deleting the only copy.
         log.error("[%s] Onboarding finished but the session could not be handed to the panel.", acct.phone)
-        report_onboard(acct.phone, "error", "无法保存会话到面板")
-        await _drop_onboard_client(acct)
-
+        acct.authorized = False
+        acct.onboard_tmp_retained = True
+        acct.adopt_next_at = time.time() + 30
+        report_onboard(acct.phone, "failed", "无法保存会话到面板,正在自动重试")
 
 async def _drop_onboard_client(acct: Acct) -> None:
     """Disconnect and delete the onboarding client's session file."""
     client = acct.onboard_client or acct.client
     acct.onboard_client = None
     acct.onboard_code_hash = None
-    acct.onboard_code_record = None
-    acct.onboard_code_used = None
-    acct.onboard_password_used = None
     if client is not None:
         try:
             await client.disconnect()
@@ -2874,6 +3135,13 @@ async def _ensure_onboard_client(acct: Acct) -> None:
     handed to the panel. A dead unauthorized client is dropped (and
     its temp file deleted) and a fresh temp client created. A client
     already in the middle of onboarding is kept as is."""
+    _pool_now = getattr(acct, "onboard_device_pool", "") or ""
+    if (acct.client is not None and acct.onboard_client is not None
+            and _pool_now and _pool_now != getattr(acct, "device_pool_used", "")
+            and not acct.onboard_code_hash):
+        # Device type changed after the temp client was built (e.g.
+        # resumed flow): rebuild so the chosen profile is what logs in.
+        await _drop_onboard_client(acct)
     if acct.client is not None and acct.onboard_client is None:
         # 已守护账号重新添加：acct.client 是旧面板客户端（可能死密钥），必须丢弃走临时会话
         acct.authorized = False
@@ -2889,13 +3157,22 @@ async def _ensure_onboard_client(acct: Acct) -> None:
             except Exception:
                 _device = None
         acct.device = _device
+        acct.device_pool_used = _pool
+        log.info("[%s] Onboard client device pool=%s model=%s.", acct.phone,
+                 _pool or "(default)",
+                 (_device or {}).get("device_model", "Desktop"))
         _kwargs = {}
         if _device:
             _kwargs = {k: _device[k] for k in
                        ("device_model", "system_version", "app_version",
-                        "lang_pack", "system_lang_code") if _device.get(k)}
+                        "system_lang_code") if _device.get(k)}
         client = TelegramClient(acct.session_name, _api_id, _api_hash,
                        proxy=tg_proxy.telethon_proxy(), **_kwargs)
+        if _device and _device.get("lang_pack"):
+            try:
+                client._init_request.lang_pack = _device["lang_pack"]
+            except Exception:
+                pass
         client.add_event_handler(make_code_handler(acct), events.NewMessage(from_users=777000))
         await client.connect()
         acct.client = client
@@ -2928,7 +3205,10 @@ async def process_onboard(data: dict) -> None:
             # still blocks a restart.
             acct.qr_task_record = None
     for item in items:
-        phone = str(item.get("phone", "")).strip()
+        # ACCOUNTS is keyed by digits-only phone everywhere else
+        # (ensure_clients/cleanup norm first); a "+263..." onboard
+        # record must not create a second Acct for the same account.
+        phone = norm_phone(item.get("phone", ""))
         if not phone:
             continue
         state = item.get("state", "")
@@ -2956,6 +3236,13 @@ async def process_onboard(data: dict) -> None:
         _seq = item.get("submit_seq")
         acct.onboard_submit_seq = _seq if isinstance(_seq, int) else None
         acct.onboard_device_pool = str(item.get("device_pool") or "")
+        _rk = _onboard_record_key(item)
+        if _rk and _rk == getattr(acct, "onboard_done_record", None):
+            # Stale snapshot of a finished flow: clear the record if
+            # it somehow still exists, never re-send a code for it.
+            report_onboard(phone, "done")
+            continue
+        acct.onboard_current_record = _rk or acct.onboard_current_record
         mode = str(item.get("mode", "") or "")
         if state == "choose_method":
             continue  # owner has not picked 短信/扫码 yet
@@ -2974,14 +3261,18 @@ async def process_onboard(data: dict) -> None:
                 record_key = _onboard_record_key(item)
                 if record_key and acct.onboard_code_record == record_key and acct.onboard_code_hash:
                     continue  # wake-up directive already sent the code for this record
-                if time.time() - getattr(acct, "onboard_last_send_at", 0) < 60:
+                if time.time() - getattr(acct, "onboard_last_send_at", 0) < 60 \
+                        and getattr(acct, "precleaned_record", None) == record_key:
                     continue  # 60 秒内已发过，不重复发（防连发作废验证码）
+                # 点发送验证码:先注销清理旧会话再登录(每流程一次)。
+                acct = await _preclean_before_send(acct, record_key)
                 await _ensure_onboard_client(acct)
                 if await acct.client.is_user_authorized():
                     await _finish_onboard(acct)
                     continue
                 try:
                     sent = await acct.client.send_code_request(phone)
+                    _note_onboard_code_sent(acct)
                     acct.onboard_code_hash = sent.phone_code_hash
                     acct.onboard_last_send_at = time.time()
                     acct.onboard_code_record = record_key
@@ -3003,12 +3294,17 @@ async def process_onboard(data: dict) -> None:
                     continue  # this exact submission was already attempted (v0.5.33)
                 acct.onboard_code_used = _marker
                 if acct.client is None or not acct.onboard_code_hash:
+                    if acct.authorized:
+                        continue  # already logged in; stale submission
+                    if time.time() - getattr(acct, "onboard_last_send_at", 0) < 60:
+                        continue  # just sent one; do not send another
                     # The code hash was lost (e.g. monitor restarted after
                     # the code was requested): request a fresh code and ask
                     # the owner to send the new one.
                     try:
                         await _ensure_onboard_client(acct)
                         sent = await acct.client.send_code_request(phone)
+                        _note_onboard_code_sent(acct)
                         acct.onboard_code_hash = sent.phone_code_hash
                         acct.onboard_last_send_at = time.time()
                         acct.onboard_code_record = _onboard_record_key(item)
@@ -3054,6 +3350,7 @@ async def process_onboard(data: dict) -> None:
                 except PhoneCodeExpiredError:
                     try:
                         sent = await acct.client.send_code_request(phone)
+                        _note_onboard_code_sent(acct)
                         acct.onboard_code_hash = sent.phone_code_hash
                         acct.onboard_last_send_at = time.time()
                         acct.onboard_code_record = _onboard_record_key(item)
@@ -3142,6 +3439,48 @@ async def sync_main_phone(data: dict) -> None:
     log.info("[%s] Main account phone changed %s -> %s; re-keyed, session unchanged.", actual, old, actual)
 
 
+async def _heal_adoption(acct: Acct) -> bool:
+    """Retry panel-client adoption for a stuck unauthorized account.
+
+    With a retained temp session (交接后未授权) re-save it to the
+    panel first — the panel file itself may be the broken copy, so
+    provider-only retries would fail silently forever (the old code
+    also logged nothing on failure, hence 'ensure will retry' then
+    no more lines). Throttled to one attempt / 30 s, failures logged
+    with the retry count."""
+    now = time.time()
+    if now < getattr(acct, "adopt_next_at", 0):
+        return False
+    acct.adopt_next_at = now + 30
+    acct.adopt_retry_count = getattr(acct, "adopt_retry_count", 0) + 1
+    try:
+        if getattr(acct, "onboard_tmp_retained", False) \
+                and ONBOARD_SAVE is not None \
+                and os.path.exists(acct.session_name + ".session"):
+            api_id, api_hash = _creds(acct.phone)
+            saved = await _maybe_await(ONBOARD_SAVE(
+                acct.phone, acct.name, acct.session_name, api_id, api_hash,
+                getattr(acct, "device", None),
+                added_by=getattr(acct, "added_by", 0)))
+            log.info("[%s] Adoption heal #%d: re-saved retained temp "
+                     "session -> %s.", acct.phone,
+                     acct.adopt_retry_count, saved)
+        if await _adopt_panel_client(acct):
+            if getattr(acct, "onboard_tmp_retained", False):
+                acct.onboard_tmp_retained = False
+                _remove_tmp_session(acct.session_name)
+            log.info("[%s] Panel client re-adopted, monitoring resumed.",
+                     acct.phone)
+            return True
+        log.warning("[%s] Adoption heal #%d still not authorized; "
+                    "next retry in 30 s.", acct.phone,
+                    acct.adopt_retry_count)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] Panel client re-adopt failed: %s",
+                    acct.phone, exc)
+    return False
+
+
 async def ensure_clients(data: dict) -> None:
     """Resolve the panel's client for every Worker-listed guarded
     account we do not have yet. The panel owns the sessions: a guarded
@@ -3162,7 +3501,13 @@ async def ensure_clients(data: dict) -> None:
             if ACCOUNTS[phone].name != new_name:
                 ACCOUNTS[phone].name = new_name
         if phone in onboard_phones:
-            continue
+            _cur = ACCOUNTS.get(phone)
+            # A lingering onboard record must not block self-heal of an
+            # already-registered account that ended up unauthorized
+            # with no live onboard client (交接后卡会话未授权).
+            if not (_cur is not None and not _cur.authorized
+                    and getattr(_cur, "onboard_client", None) is None):
+                continue
         if phone in ACCOUNTS:
             _ex = ACCOUNTS[phone]
             if _ex.authorized and _ex.client is not None:
@@ -3171,15 +3516,7 @@ async def ensure_clients(data: dict) -> None:
                 continue  # 正在添加流程中，不抢临时 client
             # 已在 ACCOUNTS 但无会话/未授权（交接竞态后卡死）：每轮重试
             # 面板 client 自愈，否则面板永远显示「没有该账号的会话」。
-            try:
-                _pc = await _panel_client(phone)
-                if _pc is not None and await _pc.is_user_authorized():
-                    _attach_guardian_handlers(_ex, _pc)
-                    _ex.client = _pc
-                    _ex.authorized = True
-                    log.info("[%s] Panel client re-adopted, monitoring resumed.", phone)
-            except Exception as exc:  # noqa: BLE001
-                log.warning("[%s] Panel client re-adopt failed: %s", phone, exc)
+            await _heal_adoption(_ex)
             continue
         acct = Acct(phone, str(entry.get("name", "") or ""))
         ACCOUNTS[phone] = acct
@@ -3209,6 +3546,23 @@ async def ensure_clients(data: dict) -> None:
                 warned.add(phone)
                 send_bot_alert(f"⚠️ 账号【{acct.label}】会话失效（AuthKeyDuplicated）：请在面板重新登录该账号。", acct)
             ACCOUNTS.pop(phone, None)
+    # 交接失败保留了临时会话但还没注册进 accounts 名单的账号:
+    # 名单循环看不到它,这里单独重试 save+收养,成功后注册+通知。
+    _listed = {norm_phone(e.get("phone", ""))
+               for e in data.get("accounts", []) or []}
+    for _phone, _acct in list(ACCOUNTS.items()):
+        if _phone in _listed or _acct.authorized:
+            continue
+        if not getattr(_acct, "onboard_tmp_retained", False):
+            continue
+        if await _heal_adoption(_acct):
+            try:
+                BACKEND.register_account(_phone, _acct.name)
+            except Exception as exc:  # noqa: BLE001
+                log.warning("[%s] Register after heal failed: %s",
+                            _phone, exc)
+            send_bot_alert(
+                f"✅ 账号【{_acct.label}】已添加并开始监控。", _acct)
     ensure_clients._warned = warned
 
 
@@ -3263,7 +3617,8 @@ async def cleanup_accounts(data: dict) -> None:
                 except Exception as exc:  # noqa: BLE001
                     log.warning("[%s] Removing the panel account failed: %s", phone, exc)
             continue
-        if not acct.authorized and phone not in listed and phone not in onboard_phones:
+        if not acct.authorized and phone not in listed and phone not in onboard_phones \
+                and not getattr(acct, "onboard_tmp_retained", False):
             log.info("[%s] Orphaned onboarding client, cleaning up.", phone)
             await _drop_onboard_client(acct)
             ACCOUNTS.pop(phone, None)
@@ -3408,6 +3763,17 @@ def get_snapshot() -> dict:
             "last_heartbeat": getattr(acct, "last_heartbeat", 0),
             "last_ok": getattr(acct, "last_ok", 0),
         })
+    # One row per account: duplicate ACCOUNTS keys for the same digits
+    # (e.g. "+263..." vs "263...") must not render an old unauthorized
+    # entry next to / instead of the live authorized one.
+    deduped = {}
+    for entry in accounts:
+        key = norm_phone(entry.get("phone", "")) or str(entry.get("phone", ""))
+        rank = (bool(entry.get("authorized")), bool(entry.get("has_client")),
+                float(entry.get("last_heartbeat") or 0))
+        if key not in deduped or rank > deduped[key][0]:
+            deduped[key] = (rank, entry)
+    accounts = [entry for _rank, entry in deduped.values()]
     return {
         "enabled": guardian_enabled(),
         "version": VERSION,
@@ -3632,8 +3998,9 @@ async def guardian_main() -> None:
             check_interval = FAST_CHECK_INTERVAL if fast_check_active() else CHECK_INTERVAL
             for phone in list(ACCOUNTS):
                 acct = ACCOUNTS[phone]
-                if not acct.authorized:
-                    continue
+                if not acct.authorized and getattr(
+                        acct, "onboard_tmp_retained", False):
+                    continue  # ensure_clients owns the save+adopt retry
                 # The panel owns the connection: re-resolve its client
                 # every cycle (the panel may have reconnected / swapped
                 # it after a disconnect). Never reconnect the panel's

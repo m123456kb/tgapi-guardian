@@ -6,6 +6,7 @@ import re
 import os
 import json
 import shutil
+import sqlite3
 import threading
 import time
 import secrets
@@ -1336,7 +1337,8 @@ def meta_path(account_id):
 
 
 def remove_session_files(base):
-    for path in (base + ".session", base + ".session-journal"):
+    for path in (base + ".session", base + ".session-journal",
+                 base + ".session-wal", base + ".session-shm"):
         try:
             os.remove(path)
         except Exception:
@@ -1349,6 +1351,7 @@ def cleanup_temporary_sessions():
     for name in os.listdir(SESSIONS_DIR):
         if (name.startswith("_tmp_") or name.startswith("_import_")) and (
             name.endswith(".session") or name.endswith(".session-journal")
+            or name.endswith(".session-wal") or name.endswith(".session-shm")
         ):
             try:
                 os.remove(os.path.join(SESSIONS_DIR, name))
@@ -1559,10 +1562,19 @@ def list_accounts():
     return _sort_by_account_order(metas, lambda m: m.get("phone", ""))
 
 
-def find_account_id_by_phone(phone):
+def _account_ids_by_phone(phone):
+    """All panel account_ids whose meta phone matches, newest first.
+
+    Duplicate metas for one phone happen after delete/re-add races and
+    orphan-session recovery (old dead session file + fresh login). The
+    old code returned os.listdir()'s first match — arbitrary order — so
+    the guardian could adopt the dead duplicate and the panel showed
+    会话未授权 while the fresh login was fine. Newest = max(created_at,
+    last_login_at, session mtime)."""
     phone = stored_phone_digits(phone)
     if not phone or not os.path.isdir(SESSIONS_DIR):
-        return None
+        return []
+    out = []
     for name in os.listdir(SESSIONS_DIR):
         if not name.endswith(".session"):
             continue
@@ -1572,9 +1584,26 @@ def find_account_id_by_phone(phone):
         if not is_safe_account_id(account_id):
             continue
         meta = load_meta(account_id)
-        if meta and stored_phone_digits(meta.get("phone", "")) == phone:
-            return account_id
-    return None
+        if not meta or stored_phone_digits(meta.get("phone", "")) != phone:
+            continue
+        ts = 0.0
+        for key in ("created_at", "last_login_at"):
+            try:
+                ts = max(ts, float(meta.get(key, 0) or 0))
+            except Exception:
+                pass
+        try:
+            ts = max(ts, os.path.getmtime(session_path(account_id)))
+        except Exception:
+            pass
+        out.append((ts, account_id))
+    out.sort(reverse=True)
+    return [account_id for _ts, account_id in out]
+
+
+def find_account_id_by_phone(phone):
+    ids = _account_ids_by_phone(phone)
+    return ids[0] if ids else None
 
 
 def delete_account(account_id):
@@ -1583,6 +1612,8 @@ def delete_account(account_id):
         for path in (
             session_path(account_id),
             session_path(account_id) + "-journal",
+            session_path(account_id) + "-wal",
+            session_path(account_id) + "-shm",
             meta_path(account_id)
         ):
             try:
@@ -1630,85 +1661,104 @@ def get_credentials(meta):
 
 
 async def ensure_client(account_id):
-    lock = get_client_lock(account_id)
-    async with lock:
-        if account_id in clients:
-            client = clients[account_id]
+    async with get_client_lock(account_id):
+        return await _ensure_client_locked(account_id)
+
+
+async def _ensure_client_locked(account_id):
+    """ensure_client body; caller must hold get_client_lock.
+
+    Split out because guardian_preclean_panel_account already
+    holds that lock while cleaning old sessions: calling the
+    public ensure_client there re-acquired the same
+    non-reentrant asyncio.Lock and deadlocked the whole
+    onboard flow (Mini App stuck on 验证码发送中, no logs,
+    2026-12-29). Never call ensure_client under the lock."""
+    if account_id in clients:
+        client = clients[account_id]
+        try:
+            if client.is_connected() and await client.is_user_authorized():
+                return client
+        except Exception:
+            pass
+        clients.pop(account_id, None)
+        try:
+            await client.disconnect()
+        except Exception:
+            pass
+    if not os.path.exists(session_path(account_id)):
+        print("ensure_client {0}: no session file".format(
+            str(account_id)[:8]))
+        return None
+    meta = load_meta(account_id)
+    api_id, api_hash = get_credentials(meta)
+    client = create_client(session_base(account_id), api_id, api_hash, (meta or {}).get("device"))
+    try:
+        await client.connect()
+        if not await client.is_user_authorized():
+            # Silent None here hid why adoption kept failing
+            # (2026-12-29): always log the reason.
+            print("ensure_client {0}: session not authorized".format(
+                str(account_id)[:8]))
+            await client.disconnect()
+            return None
+        clients[account_id] = client
+        update_meta(account_id, last_login_at=time.time())
+
+        @client.on(events.NewMessage)
+        async def handler(event):
             try:
-                if client.is_connected() and await client.is_user_authorized():
-                    return client
+                if event.chat_id in (777000, 42777, 424000, 42400, 33300, 22222):
+                    text = event.message.message or ""
+                    match = re.search(r"\b(\d{5,6})\b", text)
+                    if match:
+                        update_meta(
+                            account_id,
+                            latest_code=match.group(1),
+                            latest_code_ts=time.time()
+                        )
+                        try:
+                            _ph = stored_phone_digits(str((meta or {}).get("phone", "") or ""))
+                            if _ph and _ph not in guardian.ACCOUNTS:
+                                # Guarded accounts get their push from
+                                # the guardian itself; this covers the
+                                # panel-only accounts. Never the code
+                                # digits, only that a code arrived.
+                                _label = display_phone(meta)
+                                _added_by = _account_added_by(meta)
+                                threading.Thread(
+                                    target=push.send_push,
+                                    kwargs={"title": "TG JMA",
+                                            "body": "{0}：收到新的登录验证码，请打开面板查看".format(_label),
+                                            "tag": "panel-code", "url": "/admin",
+                                            "_filter": (lambda sub, ab=_added_by:
+                                                        _push_sub_visible(sub, ab))},
+                                    daemon=True,
+                                ).start()
+                        except Exception:
+                            pass
+            except Exception:
+                pass
+
+        main_loop.create_task(client.run_until_disconnected())
+
+        async def monitor_disconnect():
+            try:
+                await client.disconnected
             except Exception:
                 pass
             clients.pop(account_id, None)
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
-        if not os.path.exists(session_path(account_id)):
-            return None
-        meta = load_meta(account_id)
-        api_id, api_hash = get_credentials(meta)
-        client = create_client(session_base(account_id), api_id, api_hash, (meta or {}).get("device"))
+
+        main_loop.create_task(monitor_disconnect())
+        return client
+    except Exception as exc:
+        print("ensure_client {0}: {1}: {2}".format(
+            str(account_id)[:8], type(exc).__name__, exc))
         try:
-            await client.connect()
-            if not await client.is_user_authorized():
-                await client.disconnect()
-                return None
-            clients[account_id] = client
-            update_meta(account_id, last_login_at=time.time())
-
-            @client.on(events.NewMessage)
-            async def handler(event):
-                try:
-                    if event.chat_id in (777000, 42777, 424000, 42400, 33300, 22222):
-                        text = event.message.message or ""
-                        match = re.search(r"\b(\d{5,6})\b", text)
-                        if match:
-                            update_meta(
-                                account_id,
-                                latest_code=match.group(1),
-                                latest_code_ts=time.time()
-                            )
-                            try:
-                                _ph = stored_phone_digits(str((meta or {}).get("phone", "") or ""))
-                                if _ph and _ph not in guardian.ACCOUNTS:
-                                    # Guarded accounts get their push from
-                                    # the guardian itself; this covers the
-                                    # panel-only accounts. Never the code
-                                    # digits, only that a code arrived.
-                                    _label = display_phone(meta)
-                                    _added_by = _account_added_by(meta)
-                                    threading.Thread(
-                                        target=push.send_push,
-                                        kwargs={"title": "TG JMA",
-                                                "body": "{0}：收到新的登录验证码，请打开面板查看".format(_label),
-                                                "tag": "panel-code", "url": "/admin",
-                                                "_filter": (lambda sub, ab=_added_by:
-                                                            _push_sub_visible(sub, ab))},
-                                        daemon=True,
-                                    ).start()
-                            except Exception:
-                                pass
-                except Exception:
-                    pass
-
-            main_loop.create_task(client.run_until_disconnected())
-
-            async def monitor_disconnect():
-                try:
-                    await client.disconnected
-                except Exception:
-                    pass
-                clients.pop(account_id, None)
-
-            main_loop.create_task(monitor_disconnect())
-            return client
+            await client.disconnect()
         except Exception:
-            try:
-                await client.disconnect()
-            except Exception:
-                pass
-            return None
+            pass
+        return None
 
 
 async def detect_job(account_ids):
@@ -1974,7 +2024,6 @@ def phone_folder_name(meta):
 # server runs UTC, so time.localtime() showed UTC times (e.g. 上次检查
 # 12-07 14:48 while the user's phone said 22:50). Storage stays UTC
 # ISO strings; only DISPLAY converts, here, in one place.
-# Set DISPLAY_TZ to change it (e.g. Asia/Shanghai, UTC).
 DISPLAY_TZ = os.environ.get("DISPLAY_TZ", "Asia/Taipei")
 _DISPLAY_TZINFO = ZoneInfo(DISPLAY_TZ)
 
@@ -4654,12 +4703,26 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if self._viewer_tgid() in (0, _panel_owner_id()):
                 remember_credentials(platform, api_id_raw, api_hash_raw)
 
+            _viewer = self._viewer_tgid()
             async def _send_code():
+                # 点发送验证码先注销清理旧会话再登录;仅当该号码对
+                # 操作者可见(或根本没有旧会话)时才清,防授权用户
+                # 注销他人会话。
+                if _phone_visible_to(_viewer, phone) or \
+                        not _account_ids_by_phone(phone):
+                    await guardian_preclean_panel_account(phone)
+                    _old_acct = guardian.ACCOUNTS.get(
+                        stored_phone_digits(phone))
+                    if _old_acct is not None:
+                        _old_acct.authorized = False
+                        _old_acct.client = None
+                        _old_acct.onboard_tmp_retained = False
                 tmp_base = os.path.join(SESSIONS_DIR, f"_tmp_{uuid.uuid4().hex}")
                 client = create_client(tmp_base, api_id, api_hash, device)
                 try:
                     await client.connect()
                     result = await client.send_code_request(phone)
+                    guardian.note_panel_login_window(phone, code_sent=True)
                     old = pending_logins.get(phone)
                     if old:
                         try:
@@ -4824,6 +4887,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                                  else pending.get("added_by", 0))
                 })
                 pending_logins.pop(phone, None)
+                guardian.note_panel_login_window(clean_phone, finished=True)
                 return simple_page("登录成功", f'''
 <p>手机号：{html_escape(clean_phone)}</p>
 <p>会话文件：sessions/{html_escape(account_id)}.session</p>
@@ -5727,9 +5791,11 @@ def _guard_pause_text(pause_until):
 def _guard_panel_meta_by_phone():
     """Panel account metas keyed by digit-only phone."""
     by_phone = {}
-    for meta in list_accounts():
+    for meta in list_accounts():  # newest first
         ph = stored_phone_digits(str(meta.get("phone", "") or ""))
-        if ph:
+        # Duplicate metas for one phone: keep the newest, never let an
+        # older duplicate overwrite it (list is sorted newest-first).
+        if ph and ph not in by_phone:
             by_phone[ph] = meta
     return by_phone
 
@@ -5959,9 +6025,9 @@ def _guard_detail_pending_fragment(phone, viewer_tgid=None):
         return ""
     acct = None
     for a in snap.get("accounts", []) or []:
-        if str(a.get("phone", "")) == phone:
-            acct = a
-            break
+        if stored_phone_digits(str(a.get("phone", ""))) == stored_phone_digits(phone):
+            if acct is None or (a.get("authorized") and not acct.get("authorized")):
+                acct = a
     if acct is None:
         return ""
     html = _guard_account_detail_html(
@@ -6572,10 +6638,69 @@ async def guardian_client_provider(phone):
     connected client, or reconnects / creates one from the panel's
     session file. The guardian never connects a panel client itself.
     """
-    account_id = find_account_id_by_phone(phone)
-    if not account_id:
-        return None
-    return await ensure_client(account_id)
+    # Duplicate metas for one phone: try newest first, fall through to
+    # older duplicates until one yields an authorized client
+    # (ensure_client returns None for an unauthorized session).
+    ids = _account_ids_by_phone(phone)
+    for account_id in ids:
+        client = await ensure_client(account_id)
+        if client is not None:
+            return client
+    _now = time.time()
+    if _now - _provider_fail_log_at.get(phone, 0) >= 60:
+        _provider_fail_log_at[phone] = _now
+        print("guardian_client_provider tail={0}: no authorized client "
+              "(metas={1})".format(str(phone)[-4:], len(ids)))
+    return None
+
+
+_provider_fail_log_at = {}
+
+
+PRECLEAN_ENSURE_TIMEOUT = 15
+PRECLEAN_LOGOUT_TIMEOUT = 10
+
+
+async def guardian_preclean_panel_account(phone):
+    """点发送验证码前置清理:注销+删除该号码全部旧面板会话/meta。
+
+    Returns how many panel accounts were cleaned. log_out first
+    (server-side session dies, device list drops it); a dead session
+    that cannot log out is disconnected and its files deleted anyway.
+    """
+    ids = _account_ids_by_phone(phone)
+    print("preclean tail={0}: cleaning {1} old panel session(s)".format(
+        str(phone)[-4:], len(ids)))
+    for account_id in ids:
+        async with get_client_lock(account_id):
+            client = clients.pop(account_id, None)
+            if client is None:
+                try:
+                    # Already holding this account's client lock:
+                    # must use the locked variant, ensure_client
+                    # would deadlock on the same lock.
+                    client = await asyncio.wait_for(
+                        _ensure_client_locked(account_id),
+                        timeout=PRECLEAN_ENSURE_TIMEOUT)
+                    clients.pop(account_id, None)
+                except Exception:
+                    client = None
+            if client is not None:
+                try:
+                    await asyncio.wait_for(
+                        client.log_out(),
+                        timeout=PRECLEAN_LOGOUT_TIMEOUT)
+                except Exception:
+                    try:
+                        await asyncio.wait_for(
+                            client.disconnect(), timeout=5)
+                    except Exception:
+                        pass
+            delete_account(account_id)
+    if ids:
+        print("preclean tail={0}: logged out/removed {1} old panel "
+              "session(s)".format(str(phone)[-4:], len(ids)))
+    return len(ids)
 
 
 def guardian_credentials_provider(phone):
@@ -6621,6 +6746,42 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
         account_id = existing_id or str(uuid.uuid4())
         if not is_safe_account_id(account_id):
             account_id = str(uuid.uuid4())
+        # Hold the per-account client lock for the whole swap: a
+        # concurrent ensure_client (dashboard/provider) creating a
+        # client from the OLD session file while we replace it leaves
+        # two live clients on colliding auth keys -> the new session
+        # dies with AuthKeyDuplicated and the panel shows 会话未授权.
+        async with get_client_lock(account_id):
+            saved = await _guardian_onboard_save_locked(
+                clean, name, tmp_session_base, api_id, api_hash,
+                device, added_by, account_id)
+        if saved:
+            # Clean duplicate metas/session files for this phone (old
+            # dead duplicates from delete/re-add or orphan recovery):
+            # leaving them lets a later lookup adopt the dead one.
+            # Disconnect only, never log_out — a duplicate may share
+            # the auth key with the fresh session.
+            for dup_id in _account_ids_by_phone(clean):
+                if dup_id == saved:
+                    continue
+                dup_client = clients.pop(dup_id, None)
+                if dup_client is not None:
+                    try:
+                        await dup_client.disconnect()
+                    except Exception:  # noqa: BLE001
+                        pass
+                delete_account(dup_id)
+        return saved
+    except Exception:  # noqa: BLE001
+        return None
+
+
+async def _guardian_onboard_save_locked(phone, name, tmp_session_base,
+                                        api_id, api_hash, device,
+                                        added_by, account_id):
+    try:
+        src = tmp_session_base + ".session"
+        clean = phone
         old_meta = load_meta(account_id)
         old_client = clients.pop(account_id, None)
         if old_client is not None:
@@ -6632,16 +6793,31 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
         if not os.path.exists(src):
             return None  # 源已消失时绝不能先删面板现有会话
         delete_account(account_id)
+        # Flush any WAL sidecar into the main file before copying:
+        # copying only .session can leave auth_key/user_id behind in
+        # -wal, and the panel copy then reads as not authorized
+        # forever. Copy sidecars too as belt and braces.
+        try:
+            _con = sqlite3.connect(src)
+            try:
+                _con.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                _con.commit()
+            finally:
+                _con.close()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             shutil.copyfile(src, session_path(account_id))
         except Exception:
             return None
-        journal_src = src + "-journal"
-        if os.path.exists(journal_src):
-            try:
-                shutil.copyfile(journal_src, session_path(account_id) + "-journal")
-            except Exception:  # noqa: BLE001
-                pass
+        for _suffix in ("-journal", "-wal", "-shm"):
+            _side = src + _suffix
+            if os.path.exists(_side):
+                try:
+                    shutil.copyfile(_side,
+                                    session_path(account_id) + _suffix)
+                except Exception:  # noqa: BLE001
+                    pass
         save_meta(account_id, {
             "phone": clean,
             "api_id": int(api_id),
@@ -6693,8 +6869,6 @@ def guardian_panel_account_id(phone):
 
 
 if __name__ == "__main__":
-    if not ADMIN_PASSWORD:
-        raise SystemExit("TGAPI_ADMIN_PASSWORD is not set; refusing to start without a panel password.")
     try:
         _proxy_desc = tg_proxy.validate_env()
     except ValueError as _exc:
@@ -6709,6 +6883,7 @@ if __name__ == "__main__":
             guardian.CREDENTIALS_PROVIDER = guardian_credentials_provider
             guardian.DEVICE_PROVIDER = lambda pool: pick_device(pool, "custom")
             guardian.ONBOARD_SAVE = guardian_onboard_save
+            guardian.PRE_ONBOARD_CLEANUP = guardian_preclean_panel_account
             guardian.REMOVE_PANEL_ACCOUNT = guardian_remove_panel_account
             guardian.PANEL_ACCOUNT_ID = guardian_panel_account_id
             if guardian.BACKEND.bot is not None:

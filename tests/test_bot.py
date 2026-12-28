@@ -572,7 +572,7 @@ class BotTestCase(unittest.IsolatedAsyncioTestCase):
         seed_pending(state, A, [{"hash": "h1", "device": "iPhone", "platform": "iOS", "app": "TG",
                                  "ip": "?", "country": "?", "region": "", "created": "?",
                                  "detected_at": "2026-12-07T10:00:00Z", "status": "pending"}])
-        new = "447700906789"
+        new = "447406677663"
         await b.handle_update(msg_update(f"/change_phone {A} {new}"))
         self.assertIn("已把账号", api.last_sent()["text"])
         self.assertEqual(state.get_json("accounts"), [{"phone": new, "name": "主号"}])
@@ -741,17 +741,17 @@ class MiniAppTestCase(unittest.IsolatedAsyncioTestCase):
         b, state, api, wakes = self.make()
         sess = await self._auth_session(b)
         status, body = await b.handle_miniapp_api(
-            "/api/start", {"phone": "+266 700 900 000", "name": "小号"}, {"X-Session": sess})
+            "/api/start", {"phone": "+266 65 000 000", "name": "小号"}, {"X-Session": sess})
         self.assertEqual(status, 200, body)
         self.assertTrue(body["ok"], body)
         self.assertEqual(body["state"], "pending_send")
-        self.assertEqual(body["phone"], "266700900000")
+        self.assertEqual(body["phone"], "26665000000")
         self.assertNotEqual(body["session"], sess)
         phone_sess = body["session"]
         rec = state.get_json("onboard")[0]
         self.assertEqual(rec["mode"], "code")
         self.assertNotIn("code", rec)
-        self.assertTrue(wakes[-1].startswith("onboard_code:266700900000:"))
+        self.assertTrue(wakes[-1].startswith("onboard_code:26665000000:"))
         # monitor reports code_sent; page submits code + preemptive 2FA password
         rec["state"] = "code_sent"
         state.set_json("onboard", [rec])
@@ -765,7 +765,7 @@ class MiniAppTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(rec["password"], "pw123")
         self.assertEqual(rec["state"], "code_received")
         self.assertEqual(rec["submit_seq"], 1)
-        self.assertTrue(wakes[-1].startswith("onboard_submit:266700900000:"))
+        self.assertTrue(wakes[-1].startswith("onboard_submit:26665000000:"))
         # monitor asks for 2FA (consuming transition clears the code), page submits password alone
         rec["state"] = "awaiting_2fa"
         rec.pop("code", None)
@@ -805,9 +805,9 @@ class MiniAppTestCase(unittest.IsolatedAsyncioTestCase):
                 "/api/start", {"phone": bad, "name": ""}, {"X-Session": sess})
             self.assertEqual(body["error"], "invalid_phone", bad)
         # flexible forms normalize to digits-only
-        for form, want in (("+266 700 900 000", "266700900000"),
+        for form, want in (("+266 65 000 000", "26665000000"),
                            ("(+1) 587-373-7393", "15873737393"),
-                           ("0044 7700 906789", "447700906789")):
+                           ("0044 7406 677663", "447406677663")):
             status, body = await b.handle_miniapp_api(
                 "/api/start", {"phone": form, "name": ""}, {"X-Session": sess})
             self.assertTrue(body["ok"], (form, body))
@@ -1033,13 +1033,13 @@ class RealLocalStateTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         sess = body["session"]
         status, body = await b.handle_miniapp_api(
-            "/api/start", {"phone": "+266 700 900 000", "name": "小号"}, {"X-Session": sess})
+            "/api/start", {"phone": "+266 65 000 000", "name": "小号"}, {"X-Session": sess})
         self.assertTrue(body["ok"], body)
         rec = self.gs.get_onboard_list(state)[0]
         self.assertEqual(rec["state"], "pending_send")
-        self.assertTrue(wakes[-1].startswith("onboard_code:266700900000:"))
+        self.assertTrue(wakes[-1].startswith("onboard_code:26665000000:"))
         # rate gate is the module helper now: the start consumed one send
-        log = state.get("miniapp_rl:266700900000")
+        log = state.get("miniapp_rl:26665000000")
         self.assertIsNotNone(log)
         status, body = await b.handle_miniapp_api(
             "/api/submit_code", {"code": "123456", "password": "pw123"},

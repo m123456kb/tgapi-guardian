@@ -23,8 +23,8 @@ sys.path.insert(0, REPO_DIR)
 
 import guardian_state as gs
 
-PHONE = "447700906789"
-PHONE2 = "266700900000"
+PHONE = "447406677663"
+PHONE2 = "26665000000"
 
 
 def fresh_state(testcase):
