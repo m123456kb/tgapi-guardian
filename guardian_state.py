@@ -43,13 +43,15 @@ Global keys (no prefix):
 
 Per-account keys, ``acct:<phone>:<suffix>``:
   ``settings``            JSON {auto_code_after, auto_revoke_after,
-                          alerts_enabled, pause_until}.
+                          auto_reset_after, alerts_enabled, pause_until}.
   ``sustain``             JSON {trigger_at, set_at, minutes, mode
                           ("once"|"loop"|"count"), remaining, total}.
   ``pending_index``       JSON list of pending-device hashes.
   ``pending:<hash>``      JSON pending-device record.
   ``code_index``          JSON list of code-event ids.
   ``code:<id>``           JSON code-event record.
+  ``reset_index``         JSON list of 2FA password-reset event ids.
+  ``reset:<id>``          JSON password-reset event record.
   ``code_frozen``         JSON flood-freeze record (see /code-freeze).
   ``alerts``              newline-separated alert-log lines, "[ISO] text".
   ``sessions``            JSON list of device-session snapshots (heartbeat).
@@ -152,6 +154,9 @@ __all__ = [
     "get_code_events",
     "save_code_events",
     "mutate_code_events",
+    "get_reset_events",
+    "save_reset_events",
+    "mutate_reset_events",
     "get_code_frozen",
     "put_code_frozen",
     "clear_code_frozen",
@@ -168,6 +173,8 @@ __all__ = [
 DEFAULT_SETTINGS = {
     "auto_code_after": 300,
     "auto_revoke_after": 600,
+    # 2FA 密码重置请求倒计时:0=紧急状态,一出现立刻点取消按钮。
+    "auto_reset_after": 300,
     "alerts_enabled": True,
     "pause_until": 0,
     # 验证码默认处理方案：倒计时结束走 Flood保护（flood）
@@ -197,7 +204,7 @@ REMOVED_RETENTION_MS = 3600 * 1000  # /pending only surfaces <1 h-old tombstones
 
 # Per-account suffixes the Worker ever uses (delete/migrate fixed lists).
 _FIXED_ACCT_SUFFIXES = (
-    "pending_index", "code_index", "code_frozen", "alerts", "sessions",
+    "pending_index", "code_index", "reset_index", "code_frozen", "alerts", "sessions",
     "mtproto_heartbeat", "settings", "flood_probe", "flood_probe_result",
     "flood_triggers", "sustain", "session_string",
 )
@@ -548,9 +555,11 @@ def get_settings(state, phone):
         return out
     if not isinstance(s, dict):
         return out
-    for k in ("auto_code_after", "auto_revoke_after"):
+    for k in ("auto_code_after", "auto_revoke_after", "auto_reset_after"):
+        if s.get(k) is None:
+            continue  # 老账号缺新字段:保留默认(如 auto_reset_after=300),不是 0
         v = _js_number(s.get(k))
-        # 两个倒计时都是 0-3600 任意秒数（0=立刻执行）。
+        # 三个倒计时都是 0-3600 任意秒数（0=立刻执行）。
         if math.isfinite(v) and 0 <= v <= SETTINGS_AUTO_MAX:
             out[k] = _js_round(v)
     if isinstance(s.get("alerts_enabled"), bool):
@@ -584,7 +593,7 @@ def apply_settings_update(state, phone, updates):
     on success saves and returns the new settings dict. Unknown keys
     are ignored, exactly like the Worker endpoint."""
     settings = get_settings(state, phone)
-    for k in ("auto_code_after", "auto_revoke_after"):
+    for k in ("auto_code_after", "auto_revoke_after", "auto_reset_after"):
         if updates.get(k) is None:
             continue
         v = updates[k]
@@ -1128,6 +1137,40 @@ def mutate_code_events(state, phone, fn):
             return {"ok": True, "result": out.get("result") if out else None}
         for item in out["next"]:
             state.put(_acct(state, phone, "code:" + str(item["id"])),
+                      json.dumps(item, ensure_ascii=False))
+        state.put(index_key, json.dumps(
+            [str(x["id"]) for x in out["next"]], ensure_ascii=False))
+        holder["result"] = out.get("result")
+    return {"ok": True, "result": holder.get("result")}
+
+
+def get_reset_events(state, phone):
+    """2FA password-reset requests (index + per-id items, like codes)."""
+    return _read_index_items(state, phone, "reset_index", "reset:", "id")
+
+
+def save_reset_events(state, phone, items):
+    items = list(items)
+    ids = [str(i["id"]) for i in items]
+    state.put(_acct(state, phone, "reset_index"),
+              json.dumps(ids, ensure_ascii=False))
+    for item in items:
+        state.put(_acct(state, phone, "reset:" + str(item["id"])),
+                  json.dumps(item, ensure_ascii=False))
+    return True
+
+
+def mutate_reset_events(state, phone, fn):
+    """See mutate_code_events."""
+    index_key = _acct(state, phone, "reset_index")
+    holder = {}
+    with state.locked():
+        items = get_reset_events(state, phone)
+        out = fn(items)
+        if not out or out.get("next") is None:
+            return {"ok": True, "result": out.get("result") if out else None}
+        for item in out["next"]:
+            state.put(_acct(state, phone, "reset:" + str(item["id"])),
                       json.dumps(item, ensure_ascii=False))
         state.put(index_key, json.dumps(
             [str(x["id"]) for x in out["next"]], ensure_ascii=False))

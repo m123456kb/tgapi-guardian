@@ -769,7 +769,7 @@ GETCODE_TEMPLATE = ("""<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TG JMA">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <link rel="icon" type="image/png" href="/icon-192.png?v=3">
 <link rel="manifest" href="/manifest.webmanifest?v=3">
@@ -793,7 +793,7 @@ __DOWNLOAD_BUTTON__
 </div>
 </div>
 </div>
-<script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
+<script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;try{if(!(history.state&&typeof history.state.tgD==="number"))history.replaceState({tgD:0},"",location.href);}catch(e){}ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
 </html>
 """)
 SIMPLE_TEMPLATE = ("""<!doctype html>
@@ -805,7 +805,7 @@ SIMPLE_TEMPLATE = ("""<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TG JMA">
-<meta name="theme-color" content="#0b0d12">
+<meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <link rel="icon" type="image/png" href="/icon-192.png?v=3">
 <link rel="manifest" href="/manifest.webmanifest?v=3">
@@ -819,10 +819,10 @@ SIMPLE_TEMPLATE = ("""<!doctype html>
 __BODY__
 </div>
 </div>
-<script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
+<script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;try{if(!(history.state&&typeof history.state.tgD==="number"))history.replaceState({tgD:0},"",location.href);}catch(e){}ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
 </html>
 """)
-ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
+ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
 LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">账号登录</div><div class="panel-desc">选择 API 平台，输入手机号，然后验证 Telegram 登录验证码。</div></div></div><form method="post" action="/admin/send_code"><div class="row"><div><div class="label">手机号</div><input type="text" name="phone" required></div><div><div class="label">API 平台</div><select class="platform-select" name="platform" onchange="updatePlatformInfo(this)">__PLATFORM_OPTIONS__</select><div class="small platform-info"></div></div></div><div class="row custom-api-fields"><div><div class="label">API_ID</div><input type="text" name="api_id" value="__API_ID_VALUE__" placeholder="自定义 API_ID"></div><div><div class="label">API_HASH</div><input type="text" name="api_hash" value="__API_HASH_VALUE__" placeholder="Custom API_HASH"></div></div>__API_NOTE__<div class="row"><div><div class="label">设备信息</div><select name="device_pool">__DEVICE_POOL_OPTIONS__</select></div><div><div class="label">标签</div><input type="text" name="tag" placeholder="可选"></div></div><div class="actions"><button class="primary" type="submit">发送验证码</button></div></form></section>"""
 IMPORT_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">导入会话</div><div class="panel-desc">上传 ZIP 压缩包。每个以手机号命名的文件夹中必须包含一个 .session 文件和一个包含有效 API 凭据与设备信息的 .json 文件。</div></div></div><form method="post" action="/admin/import_session" enctype="multipart/form-data"><div class="label">ZIP 压缩包</div><input type="file" name="session_file" accept=".zip" required><div class="label">标签</div><input type="text" name="tag" placeholder="可选"><div class="actions"><button class="primary" type="submit">上传并导入</button></div></form></section>"""
 ADD_ACCOUNT_CONTENT = """<div class="topbar"><div><h1>添加账号</h1><div class="subtitle">创建本地 Telethon 会话，或导入已有的会话文件夹压缩包。</div></div><div class="live"><span class="dot"></span> 服务器在线</div></div><div class="admin-grid">__LOGIN_PANEL____IMPORT_PANEL__</div>"""
@@ -2283,7 +2283,7 @@ async def import_authorized_session(file_content, phone_input, pwd_input, tag_in
         "api_id": api_id,
         "api_hash": api_hash,
         "api_platform": platform,
-        "password_2fa": pwd_input,
+        "password_2fa": pwd_input or str((old_meta or {}).get("password_2fa", "") or ""),
         "latest_code": "",
         "latest_code_ts": 0,
         "tag": tag_input,
@@ -2465,7 +2465,7 @@ try{if(sessionStorage.getItem("tgMini")==="1")return;}catch(e){}
 var DETAIL={"/admin/guard":"account"};      // 二级页:打开详情页用的 query 参数名
 var NEXT="tgNext",PEND="tgPend";
 var STRICT=true; // true:详情页点侧边栏先退回再替换(返回正确,短暂空白); false:就地替换(无空白,但返回会回到列表)
-var BG="#f5f6fc"; // 页面底色(中转页隐藏时用,取自用户录屏)
+var BG=(window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches)?"#0b0d12":"#f5f7fb"; // 页面底色跟随深浅色,防暗色闪白
 function put(k,v){try{sessionStorage.setItem(k,JSON.stringify(v));}catch(e){}}
 function take(k){try{var v=sessionStorage.getItem(k);sessionStorage.removeItem(k);return v?JSON.parse(v):null;}catch(e){return null;}}
 function mine(u){var p=u.pathname;return u.origin===location.origin&&(p==="/admin"||p.indexOf("/admin/")===0)&&p.indexOf("/admin/log")!==0;}
@@ -2510,6 +2510,26 @@ var u=new URL(a.href);
 if(!mine(u)||u.hash)return;
 e.preventDefault();go(u);});
 var busy=false;
+// Save without flash: morph only changed top-level blocks of <main>
+// (document.open/write blanked the whole screen on PWA). Unchanged
+// sections, inputs and focus stay untouched; scroll is preserved.
+function morphSwap(html,url,y){
+var doc=new DOMParser().parseFromString(html,"text/html");
+var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");
+if(!nm||!cm)return false;
+var ae=document.activeElement,fid=ae&&ae.id?ae.id:"";
+var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);
+if(co.length!==no.length){cm.innerHTML=nm.innerHTML;}
+else{for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
+var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");
+if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;
+document.title=doc.title;
+try{history.replaceState({d:d},"",url);}catch(e){}
+if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);
+var sc=nm.querySelectorAll("script");
+for(var j=0;j<sc.length;j++){var ns=document.createElement("script");ns.textContent=sc[j].textContent;document.body.appendChild(ns);ns.remove();}
+if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}
+return true;}
 function send(f,b){
 var u=new URL((b&&b.getAttribute("formaction"))||f.getAttribute("action")||location.href,location.href);
 var m=((b&&b.getAttribute("formmethod"))||f.getAttribute("method")||"get").toLowerCase();
@@ -2517,11 +2537,18 @@ if(!mine(u)||(m!=="get"&&m!=="post"))return false;
 var fd=new FormData(f);if(b&&b.name)fd.append(b.name,b.value);
 if(m==="get"){u.search=new URLSearchParams(fd).toString();go(u);return true;}
 if(busy)return true;busy=true;
+var y=window.scrollY||0;
 fetch(u.href,{method:"POST",credentials:"same-origin",
 body:(f.getAttribute("enctype")||"").indexOf("multipart")>=0?fd:new URLSearchParams(fd)})
-.then(function(r){if(r.redirected){busy=false;go(new URL(r.url));return;}
-if(!r.ok){busy=false;alert("Request failed ("+r.status+")");return;}
-return r.text().then(function(h){busy=false;document.open();document.write(h);document.close();});})
+.then(function(r){var target=r.url||location.href;
+if(!r.ok&&!r.redirected){busy=false;alert("Request failed ("+r.status+")");return;}
+return r.text().then(function(h){busy=false;
+var t=new URL(target,location.href);
+// Redirect to a different level (e.g. delete -> list): real nav keeps
+// the history shaping; same-level save morphs in place, zero flash.
+if(lv(t)!==c){go(t);return;}
+c=lv(t);
+if(!morphSwap(h,target,y))go(t);});})
 .catch(function(){busy=false;alert("Network error");});
 return true;}
 window.addEventListener("submit",function(e){if(!e.defaultPrevented&&send(e.target,e.submitter))e.preventDefault();});
@@ -2543,20 +2570,38 @@ window.submitAdminForm=function(f){if(!send(f,null))f.submit();};   // 代替 fo
 # It is a no-op outside Telegram (window.Telegram undefined).
 TG_MINIAPP_SCRIPT = """<script>(function(){
 try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}
-function tgUpdateBack(){var tg=window.Telegram&&Telegram.WebApp;if(!tg||!tg.BackButton)return;try{var p=parentUrl();if(p)tg.BackButton.show();else tg.BackButton.hide();}catch(e){}}
+// Self-maintained navigation stack (array of {u,y}), persisted in
+// sessionStorage. Telegram iOS WebView history/pushState proved
+// unreliable for back (swipe/BackButton landed on the dashboard,
+// skipping the guard list), so history is only a sentinel: one extra
+// entry so an edge-swipe fires popstate instead of leaving the page,
+// and the real stack lives here. BackButton and popstate both pop it.
+function tgStack(){try{var v=JSON.parse(sessionStorage.getItem("tgNavStack")||"[]");return Array.isArray(v)?v:[]}catch(e){return[]}}
+function tgSetStack(st){try{sessionStorage.setItem("tgNavStack",JSON.stringify(st.slice(-20)))}catch(e){}}
+function tgSentinel(){try{history.pushState({tgSentinel:1},"",location.href)}catch(e){}}
+function tgUpdateBack(){var tg=window.Telegram&&Telegram.WebApp;if(!tg||!tg.BackButton)return;try{if(parentUrl()||tgStack().length)tg.BackButton.show();else tg.BackButton.hide();}catch(e){}}
 function tgReauth(u){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initData;if(!d){location.assign("/app");return;}fetch("/api/panel-auth",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"init_data="+encodeURIComponent(d)}).then(function(){tgNav(u);}).catch(function(){location.assign("/app");});}
-function tgNav(u){window.__tgMiniGen=(window.__tgMiniGen||0)+1;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text();}).then(function(html){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return;}location.assign(u);return;}cm.innerHTML=nm.innerHTML;var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn)cn.innerHTML=nn.innerHTML;document.title=doc.title;try{history.replaceState({},"",u);}catch(e){}var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}tgUpdateBack();tgHidePush();window.scrollTo(0,0);}).catch(function(){location.assign(u);});}
-window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();tgNav(u.href);});
+// Morph only changed top-level blocks of <main>: unchanged sections
+// (and their inputs/focus) stay untouched, so a save does not flash
+// from a whole-main innerHTML repaint.
+function tgMorph(cm,nm){var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);if(co.length!==no.length){cm.innerHTML=nm.innerHTML;return;}for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
+function tgSwap(html,u,keepY){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";tgMorph(cm,nm);var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
+function tgFetch(u,keepY,after){window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text().then(function(html){return{html:html,url:r.url||u};});}).then(function(res){if(gen!==window.__tgMiniGen)return;try{history.replaceState({tgSentinel:1},"",res.url)}catch(e){}if(tgSwap(res.html,res.url,keepY)&&after)after(res.url);}).catch(function(){location.assign(u);});}
+function tgNav(u,keepY,mode){if(mode==="push"){var st=tgStack();if(st.length&&st[st.length-1].u===location.href)st.pop();st.push({u:location.href,y:window.scrollY||0});tgSetStack(st);}tgFetch(u,keepY||0);}
+function tgBack(){var st=tgStack();var prev=st.pop();tgSetStack(st);if(prev&&prev.u!==location.href){tgFetch(prev.u,prev.y||0);return;}var p=parentUrl();if(p)tgFetch(p,0);else tgUpdateBack();}
+window.addEventListener("popstate",function(){tgSentinel();tgBack();});
+window.addEventListener("submit",function(e){var f=e.target;if(!f||e.defaultPrevented)return;var act=(e.submitter&&e.submitter.getAttribute("formaction"))||f.getAttribute("action")||"";if(act.indexOf("/admin/")!==0)return;if(act.indexOf("/admin/download_keys")===0||act.indexOf("/admin/download_sessions_zip")===0)return;if((f.getAttribute("method")||"get").toLowerCase()!=="post")return;e.preventDefault();var y=window.scrollY||0;var fd=new FormData(f);if(e.submitter&&e.submitter.name)fd.append(e.submitter.name,e.submitter.value);var mp=(f.getAttribute("enctype")||"").indexOf("multipart")>=0;window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(act,{method:"POST",credentials:"same-origin",body:mp?fd:new URLSearchParams(fd)}).then(function(r){return r.text().then(function(html){if(gen!==window.__tgMiniGen)return;var target=r.url||location.href;try{history.replaceState({tgSentinel:1},"",target);}catch(e){}if(!tgSwap(html,target,y))tgFetch(target,y);});}).catch(function(){f.submit();});});
+window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();if(p==="/admin"){tgSetStack([]);tgNav(u.href,0,"replace");}else tgNav(u.href,0,"push");});
 function parentUrl(){var u=new URL(location.href);var p=u.pathname.replace(/[/]+$/,"");if(p==="/admin")return null;var seg=p.split("/");var detail=seg.length>3||(p==="/admin/guard"&&u.searchParams.has("account"));if(detail){if(p==="/admin/guard")return u.origin+"/admin/guard";return u.origin+"/"+seg.slice(1,3).join("/")}return u.origin+"/admin"}
 function tgHidePush(){var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
-function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;
+function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;tgSentinel();
 try{tg.ready()}catch(e){}
 try{tg.expand()}catch(e){}
 try{if(tg.disableVerticalSwipes)tg.disableVerticalSwipes()}catch(e){}
 try{if(tg.requestFullscreen&&!tg.isFullscreen&&tg.isVersionAtLeast("8.0"))tg.requestFullscreen()}catch(e){}
 tgApplyChromeColor();
 tgApplySafeArea();try{tg.onEvent("viewportChanged",function(){tgApplySafeArea();tgApplyChromeColor();});}catch(e){}try{tg.onEvent("themeChanged",tgApplyChromeColor);}catch(e){}try{var mq=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)");if(mq&&mq.addEventListener)mq.addEventListener("change",tgApplyChromeColor);}catch(e){}tgHidePush();
-try{tg.BackButton.onClick(function(){var p=parentUrl();if(p)location.replace(p)});if(parentUrl())tg.BackButton.show();else tg.BackButton.hide();}catch(e){}}
+try{tg.BackButton.onClick(tgBack);tgUpdateBack();}catch(e){}}
 var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);
 })();</script>"""
 
@@ -3856,9 +3901,9 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 bulk_body = options or '<div class="small">暂无可用账号。</div>'
                 content = (
                     '<div class="topbar"><div><h1>2FA</h1>'
-                    '<div class="subtitle">修改 Telegram 上真实的两步验证密码。</div></div>'
+                    '<div class="subtitle">修改 Telegram 上真实的两步验证密码，或仅把已知密码保存到面板。</div></div>'
                     '<div class="live"><span class="dot"></span> 服务器在线</div></div>'
-                    '<div class="warn">真实变更：每个账号将使用其保存的当前密码在 Telegram 服务器上更新，随后把保存的密码替换为新密码。现有会话保持有效。保存的密码不正确的账号将修改失败并保留旧密码。</div>'
+                    '<div class="warn">真实变更：「保存修改 / 应用批量修改」会使用保存的当前密码在 Telegram 服务器上更新，随后把保存的密码替换为新密码；保存的密码不正确的账号将修改失败并保留旧密码。「仅保存到面板」只把填写的值写入已保存的 2FA，不修改 Telegram 账号密码（账号已有现行密码、只是面板没存时用这个）。</div>'
                     '<section class="panel bulk-panel"><div class="panel-head"><div>'
                     '<div class="panel-title">批量修改</div>'
                     '<div class="panel-desc">为所有勾选的账号设置同一个新密码。</div></div></div>'
@@ -3868,9 +3913,9 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     '<div class="bulk-actions"><button class="primary" type="submit">应用批量修改</button></div></form></section>'
                     '<section class="panel"><div class="panel-head"><div>'
                     '<div class="panel-title">逐个修改</div>'
-                    '<div class="panel-desc">填写某一行即只修改该账号。</div></div></div>'
+                    '<div class="panel-desc">填写某一行后点「保存修改」即只修改该账号；点「仅保存到面板」只写入已保存的 2FA，不改 Telegram 密码。</div></div></div>'
                     '<form method="post" action="/admin/save_twofa"><div class="tag-list">{1}</div>'
-                    '<div class="bulk-actions"><button class="primary" type="submit">保存修改</button></div></form></section>'
+                    '<div class="bulk-actions"><button class="primary" type="submit" name="mode" value="change">保存修改</button><button type="submit" name="mode" value="save_only">仅保存到面板</button></div></form></section>'
                 ).format(bulk_body, body_rows)
                 self._send_html(200, admin_page("2FA", content, scripts, "twofa"))
                 return
@@ -4321,6 +4366,17 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                             guardian.decide_device(phone, h, "allow" if kind == "device_allow" else "revoke"), main_loop)
                     except Exception:
                         pass
+            elif phone and kind in ("reset_allow", "reset_cancel"):
+                ev = get_first(data, "event", "").strip()
+                if ev:
+                    try:
+                        asyncio.run_coroutine_threadsafe(
+                            guardian.decide_reset(
+                                phone, ev,
+                                "allow" if kind == "reset_allow" else "cancel"),
+                            main_loop)
+                    except Exception:
+                        pass
             elif phone and kind in ("code_allow", "code_deny_2fa",
                                     "code_deny_invalidate"):
                 ev = get_first(data, "event", "").strip()
@@ -4379,6 +4435,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             err = None
             notice = ""
             if not phone or field not in ("auto_code_after", "auto_revoke_after",
+                                          "auto_reset_after",
                                           "alerts_enabled", "code_scheme",
                                           "code_unsync"):
                 err = "请求无效。"
@@ -4451,12 +4508,14 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     err = "保存失败，请重试。"
             else:
                 seconds = parse_duration_to_seconds(get_first(data, "seconds", ""))
-                # 两个倒计时都是 0-3600 任意秒数（0=立刻执行）。
+                # 三个倒计时都是 0-3600 任意秒数（0=立刻执行）。
                 if seconds is None:
                     err = "时间格式不对，例如 300、5m、1h、1d，默认按秒。"
                 elif not 0 <= seconds <= 3600:
                     err = ("验证码倒计时要在 0–3600 秒之间（0 是紧急状态）。"
                            if field == "auto_code_after"
+                           else "请求取消倒计时要在 0–3600 秒之间（0 是一出现立刻取消）。"
+                           if field == "auto_reset_after"
                            else "新设备注销倒计时要在 0–3600 秒之间（0 是一出现立刻注销）。")
                 else:
                     kwargs = {field: seconds}
@@ -4500,6 +4559,11 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                                   "失效/Flood保护，可能登不上去；填 0 更是立刻"
                                   "执行、完全没有反应时间。确定要这样用再保持这个设置。"
                                   if field == "auto_code_after" else
+                                  "⚠️ 风险提醒：请求取消倒计时不足 30 秒，反应窗口很短。"
+                                  "你自己重置二级密码时如果来不及点同意，请求也会被自动取消；"
+                                  "填 0 更是一出现立刻取消、完全没有反应时间。"
+                                  "确定要这样用再保持这个设置。"
+                                  if field == "auto_reset_after" else
                                   "⚠️ 风险提醒：新设备注销倒计时不足 30 秒，反应窗口很短。"
                                   "你自己刚登录的新设备如果来不及点允许，就会被自动注销，"
                                   "等于白登录；填 0 更是一出现立刻注销、完全没有反应时间。"
@@ -4875,7 +4939,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     "api_id": pending["api_id"],
                     "api_hash": pending["api_hash"],
                     "api_platform": pending.get("platform", ""),
-                    "password_2fa": pwd,
+                    "password_2fa": pwd or str((old_meta or {}).get("password_2fa", "") or ""),
                     "latest_code": "",
                     "latest_code_ts": 0,
                     "tag": tag,
@@ -5062,6 +5126,21 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     targets.append((account_id, bulk_new))
             if not targets:
                 self._send_html(200, message_page("错误", "没有目标账号或新密码为空。"))
+                return
+            if get_first(data, "mode", "") == "save_only":
+                lines = []
+                for account_id, new_pwd in targets:
+                    meta = load_meta(account_id)
+                    if meta is None:
+                        lines.append("{0}：缺少元数据".format(account_id))
+                        continue
+                    update_meta(account_id, password_2fa=new_pwd)
+                    lines.append("{0}：已仅保存到面板（未修改 Telegram 密码）".format(display_phone(meta)))
+                body = "".join('<div class="small">{0}</div>'.format(html_escape(item)) for item in lines)
+                self._send_html(200, simple_page(
+                    "2FA 保存结果",
+                    '{0}<div class="actions"><a class="button" href="/admin/twofa_edit">返回</a></div>'.format(body)
+                ))
                 return
 
             async def _change_all():
@@ -5826,6 +5905,8 @@ def _guard_decided_badge(status):
         "gone": "已拒绝（会话已不存在）",
         "frozen": "已拒绝·已冻结",
         "deny_invalidate": "已拒绝·验证码已失效",
+        "cancel": "已取消重置",
+        "failed": "取消失败",
     }
     word = words.get(str(status or ""))
     if not word:
@@ -5941,6 +6022,43 @@ def _guard_pending_box_html(next_url="/admin", live=True, viewer_tgid=None):
                 '</div></div></div>'
             ).format(html_escape(name), html_escape(event_id), detected, safe_phone, html_escape(event_id, quote=True),
                      html_escape(next_url, quote=True))
+        for ev in acct.get("pending_resets", []) or []:
+            decided = str(ev.get("status") or "pending") != "pending"
+            if not decided:
+                total += 1
+            event_id = str(ev.get("event_id", ""))
+            detected = ""
+            if ev.get("detected_at"):
+                try:
+                    detected = _guard_time(datetime.fromisoformat(str(ev.get("detected_at")).replace("Z", "+00:00")).timestamp())
+                except ValueError:
+                    detected = html_escape(str(ev.get("detected_at")))
+            reset_desc = " · ".join(x for x in [
+                str(ev.get("location") or ""), str(ev.get("device") or "")] if x)
+            if decided:
+                rows += (
+                    '<div class="item"><div class="item-top"><div><div class="item-phone">{0} · 请求（密码重置）</div>'
+                    '<div class="small">{1}</div><div class="small">发现时间：{2}</div></div>'
+                    '<div class="item-actions">{3}</div></div></div>'
+                ).format(html_escape(name), html_escape(reset_desc), detected,
+                         _guard_decided_badge(ev.get("status")))
+                continue
+            rows += (
+                '<div class="item"><div class="item-top"><div><div class="item-phone">{0} · 请求（密码重置）</div>'
+                '<div class="small">{1}</div><div class="small">发现时间：{2}</div></div>'
+                '<div class="item-actions">'
+                '<form class="inline-form" method="post" action="/admin/guard/decision">'
+                '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="reset_allow">'
+                '<input type="hidden" name="event" value="{4}"><input type="hidden" name="next" value="{5}">'
+                '<button class="primary" type="submit">同意</button></form>'
+                '<form class="inline-form" method="post" action="/admin/guard/decision">'
+                '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="reset_cancel">'
+                '<input type="hidden" name="event" value="{4}"><input type="hidden" name="next" value="{5}">'
+                '<button class="danger" type="submit">立刻取消</button></form>'
+                '</div></div></div>'
+            ).format(html_escape(name), html_escape(reset_desc), detected, safe_phone,
+                     html_escape(event_id, quote=True),
+                     html_escape(next_url, quote=True))
     if not rows:
         # Elastic: nothing pending -> a narrow box with just 无; with
         # items the full-width box below takes over.
@@ -6033,7 +6151,8 @@ def _guard_detail_pending_fragment(phone, viewer_tgid=None):
     html = _guard_account_detail_html(
         acct, _guard_panel_meta_by_phone(), len(snap.get("accounts", []) or []), "")
     out = ""
-    for cid in ("guard-pending-devices", "guard-pending-codes", "guard-sessions"):
+    for cid in ("guard-pending-devices", "guard-pending-resets",
+                "guard-pending-codes", "guard-sessions"):
         out += _extract_div_by_id(html, cid)
     return out
 
@@ -6048,6 +6167,7 @@ def _guard_detail_pending_script(phone):
         '+encodeURIComponent("' + html_escape(phone, quote=True) + '");'
         'var iv=setInterval(function(){if((window.__tgMiniGen||0)!==gen){clearInterval(iv);return;}if(document.hidden)return;'
         'var dev=document.getElementById("guard-pending-devices");'
+        'var rst=document.getElementById("guard-pending-resets");'
         'var cod=document.getElementById("guard-pending-codes");'
         'var ses=document.getElementById("guard-sessions");'
         'if(!dev||!cod)return;'
@@ -6055,8 +6175,10 @@ def _guard_detail_pending_script(phone):
         '.then(function(r){if(!r.ok)return null;return r.text();})'
         '.then(function(html){if(!html)return;var t=document.createElement("div");t.innerHTML=html;'
         'var d=t.querySelector("#guard-pending-devices");var c=t.querySelector("#guard-pending-codes");'
+        'var r=t.querySelector("#guard-pending-resets");'
         'var s=t.querySelector("#guard-sessions");'
         'if(d){dev.replaceWith(d);}if(c){cod.replaceWith(c);}'
+        'if(r&&rst){rst.replaceWith(r);}'
         'if(s&&ses&&s.innerHTML!==ses.innerHTML){ses.replaceWith(s);}})'
         '.catch(function(){});},1000);})();</script>')
 
@@ -6111,8 +6233,12 @@ def _guard_list_html(accounts, meta_by_phone):
                   if (d.get("status") or "pending") == "pending"])
         nc = len([e for e in (acct.get("pending_codes", []) or [])
                   if (e.get("status") or "pending") == "pending"])
+        nr = len([e for e in (acct.get("pending_resets", []) or [])
+                  if (e.get("status") or "pending") == "pending"])
         if nd:
             badges += '<span class="status error">待处理设备 {0}</span>'.format(nd)
+        if nr:
+            badges += '<span class="status error">待处理请求 {0}</span>'.format(nr)
         if nc:
             badges += '<span class="status error">待处理验证码 {0}</span>'.format(nc)
         meta = meta_by_phone.get(phone) or {}
@@ -6209,10 +6335,14 @@ def _guard_protection_status_html(acct):
                         if (d.get("status") or "pending") == "pending"]
             pend_code = [e for e in (acct.get("pending_codes", []) or [])
                          if (e.get("status") or "pending") == "pending"]
-            if pend_dev or pend_code:
+            pend_reset = [e for e in (acct.get("pending_resets", []) or [])
+                          if (e.get("status") or "pending") == "pending"]
+            if pend_dev or pend_code or pend_reset:
                 parts = []
                 if pend_code:
                     parts.append("{0} 个验证码请求".format(len(pend_code)))
+                if pend_reset:
+                    parts.append("{0} 个待处理请求".format(len(pend_reset)))
                 if pend_dev:
                     parts.append("{0} 个新设备".format(len(pend_dev)))
                 line, cls = "有待处理事项", "status warn"
@@ -6266,22 +6396,28 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         status_class = "status warn"
     auto_code = acct.get("auto_code_after")
     auto_revoke = acct.get("auto_revoke_after")
+    auto_reset = acct.get("auto_reset_after")
+    if auto_reset is None:
+        auto_reset = 300  # 老账号缺字段默认 300,不是紧急 0
     _action_word = ("让验证码失效" if acct.get("code_action") == "invalidate"
                     else "Flood保护")
-    if auto_code == 0:
-        auto_line = ("🚨 紧急状态：验证码一出现立刻自动{0}；"
-                     "新设备无人回复 {1} 秒后自动注销。").format(
-            _action_word,
-            html_escape(str(auto_revoke)) if auto_revoke is not None else "—")
-    else:
-        auto_line = "验证码无人回复 {0} 秒后自动{2}；新设备无人回复 {1} 秒后自动注销。".format(
-            html_escape(str(auto_code)) if auto_code is not None else "—",
-            html_escape(str(auto_revoke)) if auto_revoke is not None else "—",
-            _action_word)
+    def _sec(v):
+        return html_escape(str(v)) if v is not None else "—"
+    _parts = [
+        ("验证码一出现立刻自动" + _action_word if auto_code == 0
+         else "验证码无人回复 {0} 秒后自动{1}".format(_sec(auto_code), _action_word)),
+        ("新设备一出现立刻自动注销" if auto_revoke == 0
+         else "新设备无人回复 {0} 秒后自动注销".format(_sec(auto_revoke))),
+        ("请求一出现立刻自动取消" if auto_reset == 0
+         else "请求无人回复 {0} 秒后自动取消".format(_sec(auto_reset))),
+    ]
+    auto_line = ("🚨 紧急状态：" if 0 in (auto_code, auto_revoke, auto_reset)
+                 else "") + "；".join(_parts) + "。"
     # Account controls: rename + pause/resume + alerts + remove.
     # Time inputs (seconds; a unit suffix like 5m / 1h is allowed).
     controls_html = _guard_account_controls_html(acct, phone, safe_phone, account_count, confirm_remove, tag, meta is not None)
     dev_time_form = _guard_time_form_html(phone, safe_phone, "auto_revoke_after", auto_revoke)
+    reset_time_form = _guard_time_form_html(phone, safe_phone, "auto_reset_after", auto_reset)
     code_time_form = _guard_time_form_html(phone, safe_phone, "auto_code_after", auto_code)
     last_check = _guard_time(acct.get("last_check"))
     last_hb = _guard_time(acct.get("last_heartbeat"))
@@ -6330,6 +6466,41 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         ).format(html_escape(dev_desc), html_escape("会话 " + h[:12] + "…" if len(h) > 12 else "会话 " + h),
                 detected, safe_phone, html_escape(h, quote=True))
     dev_html = dev_html or '<div class="small">暂无待处理的新设备。</div>'
+    # Pending password-reset requests （待处理请求）.
+    reset_html = ""
+    for ev in acct.get("pending_resets", []) or []:
+        decided = str(ev.get("status") or "pending") != "pending"
+        event_id = str(ev.get("event_id", ""))
+        detected = ""
+        if ev.get("detected_at"):
+            try:
+                detected = _guard_time(datetime.fromisoformat(str(ev.get("detected_at")).replace("Z", "+00:00")).timestamp())
+            except ValueError:
+                detected = html_escape(str(ev.get("detected_at")))
+        reset_desc = " · ".join(x for x in [
+            str(ev.get("location") or ""), str(ev.get("device") or "")] if x)
+        if decided:
+            reset_html += (
+                '<div class="item"><div class="item-top"><div><div class="item-phone">请求（密码重置）</div>'
+                '<div class="small">{0}</div><div class="small">事件 {1} · 发现时间：{2}</div></div>'
+                '<div class="item-actions">{3}</div></div></div>'
+            ).format(html_escape(reset_desc), html_escape(event_id), detected,
+                     _guard_decided_badge(ev.get("status")))
+            continue
+        reset_html += (
+            '<div class="item"><div class="item-top"><div><div class="item-phone">请求（密码重置）</div>'
+            '<div class="small">{0}</div><div class="small">事件 {1} · 发现时间：{2}</div></div>'
+            '<div class="item-actions">'
+            '<form class="inline-form" method="post" action="/admin/guard/decision">'
+            '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="reset_allow">'
+            '<input type="hidden" name="event" value="{4}"><button class="primary" type="submit">同意</button></form>'
+            '<form class="inline-form" method="post" action="/admin/guard/decision">'
+            '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="reset_cancel">'
+            '<input type="hidden" name="event" value="{4}"><button class="danger" type="submit">立刻取消</button></form>'
+            '</div></div></div>'
+        ).format(html_escape(reset_desc), html_escape(event_id), detected,
+                 safe_phone, html_escape(event_id, quote=True))
+    reset_html = reset_html or '<div class="small">暂无待处理请求。</div>'
     # Pending code events.
     code_html = ""
     for ev in acct.get("pending_codes", []) or []:
@@ -6543,6 +6714,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<div style="font-size:13px;font-weight:700;text-align:left;color:{4};margin-top:4px">{5}</div></div></div>'
         '<div class="small">{6}</div>{13}'
         '<div class="accounts-head"><div><div class="panel-title">待处理新设备</div></div>{15}</div><div id="guard-pending-devices">{7}</div>'
+        '<div class="accounts-head"><div><div class="panel-title">待处理请求</div></div>{19}</div><div id="guard-pending-resets">{20}</div>'
         '<div class="accounts-head"><div><div class="panel-title">待处理验证码</div></div>{16}</div><div id="guard-pending-codes">{8}</div>{18}'
         '{10}{11}'
         '<div style="display:flex;gap:8px;flex-wrap:wrap">'
@@ -6561,7 +6733,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         _guard_status_color(status_class), html_escape(status), auto_line, dev_html, code_html, sess_html,
         sustain_html, probe_line, safe_phone, controls_html, alerts_html,
         dev_time_form, code_time_form, _guard_protection_status_html(acct),
-        scheme_html) + _guard_detail_pending_script(safe_phone)
+        scheme_html, reset_time_form, reset_html) + _guard_detail_pending_script(safe_phone)
 
 
 def guard_page_html(account="", confirm_remove="", error="", notice="", viewer_tgid=None):
@@ -6646,6 +6818,8 @@ async def guardian_client_provider(phone):
         client = await ensure_client(account_id)
         if client is not None:
             return client
+    # Throttled failure summary: provider is called every poll cycle
+    # for a stuck account, but zero logging hid the failure entirely.
     _now = time.time()
     if _now - _provider_fail_log_at.get(phone, 0) >= 60:
         _provider_fail_log_at[phone] = _now
@@ -6730,7 +6904,7 @@ def guardian_credentials_provider(phone):
     return DEFAULT_API_ID, DEFAULT_API_HASH
 
 
-async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash, device, added_by=0):
+async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash, device, added_by=0, password_2fa=""):
     """Create a panel account from a guardian temp session (onboarding
     hand-off). Copies the temp session file into a panel session file
     and writes the meta; never touches a session string. Returns the
@@ -6754,7 +6928,7 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
         async with get_client_lock(account_id):
             saved = await _guardian_onboard_save_locked(
                 clean, name, tmp_session_base, api_id, api_hash,
-                device, added_by, account_id)
+                device, added_by, account_id, password_2fa)
         if saved:
             # Clean duplicate metas/session files for this phone (old
             # dead duplicates from delete/re-add or orphan recovery):
@@ -6778,7 +6952,8 @@ async def guardian_onboard_save(phone, name, tmp_session_base, api_id, api_hash,
 
 async def _guardian_onboard_save_locked(phone, name, tmp_session_base,
                                         api_id, api_hash, device,
-                                        added_by, account_id):
+                                        added_by, account_id,
+                                        password_2fa=""):
     try:
         src = tmp_session_base + ".session"
         clean = phone
@@ -6823,7 +6998,8 @@ async def _guardian_onboard_save_locked(phone, name, tmp_session_base,
             "api_id": int(api_id),
             "api_hash": str(api_hash),
             "api_platform": "desktop" if int(api_id) == DEFAULT_API_ID else "custom",
-            "password_2fa": "",
+            "password_2fa": (password_2fa or str(
+                (old_meta or {}).get("password_2fa", "") or "")),
             "latest_code": "",
             "latest_code_ts": 0,
             "tag": "",
