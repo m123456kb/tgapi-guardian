@@ -202,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.9", G.VERSION == "v0.7.9", G.VERSION)
+check("VERSION is v0.7.10", G.VERSION == "v0.7.10", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -261,7 +261,7 @@ def test_backend_contract():
     check("backend disabled without a token",
           GB.GuardianBackend(bot_token="", owner_id="999", state=state).enabled is False)
     check("backend worker_url is ignored (step 2: no Worker)",
-          GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999",
+          GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999",
                              state=state).enabled is True)
     check("backend fetch_bot_id reads getMe via the Bot", be.fetch_bot_id() == 123456)
     check("backend fetch_bot_id is cached (one getMe call)",
@@ -880,6 +880,87 @@ async def test_panel_client_reuse():
 
 asyncio.run(test_panel_client_reuse())
 
+# --------------------------------------- onboard heal + wake device pool
+async def test_onboard_heal_and_wake_pool():
+    P = "263700900001"
+    panel_client = FakeGuardClient(P)
+    async def provider(phone):
+        return panel_client if phone == P else None
+    G.CLIENT_PROVIDER = provider
+    G.ACCOUNTS.clear()
+    stuck = G.Acct(P)
+    stuck.authorized = False
+    stuck.client = None
+    G.ACCOUNTS[P] = stuck
+    data = {"accounts": [{"phone": P, "name": ""}], "onboard": [],
+            "per_account": {}, "removed": []}
+    try:
+        await G.ensure_clients(data)
+        check("heal: stuck acct re-adopts panel client", stuck.client is panel_client)
+        check("heal: stuck acct authorized again", stuck.authorized is True)
+    finally:
+        G.ACCOUNTS.clear()
+        G.CLIENT_PROVIDER = None
+    # wake onboard_code must carry device_pool before client creation
+    seen = {}
+    real_ensure = G._ensure_onboard_client
+    real_report = G.report_onboard
+    async def fake_ensure(acct):
+        seen["pool"] = getattr(acct, "onboard_device_pool", "")
+        acct.client = FakeGuardClient(P)
+        acct.onboard_client = acct.client
+    G._ensure_onboard_client = fake_ensure
+    G.report_onboard = lambda ph, st, detail="": None
+    G.ACCOUNTS.clear()
+    try:
+        await G.execute_directive("onboard_code", P, "20261229000000000",
+            {"onboard": [{"phone": P, "device_pool": "macos",
+                          "state": "pending_send"}]})
+        check("wake pool: macos loaded before onboard client", seen.get("pool") == "macos", seen)
+    finally:
+        G._ensure_onboard_client = real_ensure
+        G.report_onboard = real_report
+        G.ACCOUNTS.clear()
+
+
+asyncio.run(test_onboard_heal_and_wake_pool())
+
+# --------------------------------------- cleanup: tombstone panel files
+async def test_cleanup_tombstone_panel_files():
+    P = "447700903810"   # 已删除但不在 ACCOUNTS(ensure_clients 弹出过)
+    Q = "447700903811"   # 正在重新添加:墓碑还在但不能删新会话
+    removed_calls = []
+    async def fake_remove_panel(phone):
+        removed_calls.append(phone)
+    real_hook = G.REMOVE_PANEL_ACCOUNT
+    G.REMOVE_PANEL_ACCOUNT = fake_remove_panel
+    G.ACCOUNTS.clear()
+    if hasattr(G.cleanup_accounts, "_panel_removed"):
+        del G.cleanup_accounts._panel_removed
+    try:
+        data = {"accounts": [], "onboard": [{"phone": Q}],
+                "removed": [P, Q]}
+        await G.cleanup_accounts(data)
+        check("cleanup: tombstone outside ACCOUNTS removes panel files",
+              removed_calls == [P], removed_calls)
+        await G.cleanup_accounts(data)
+        check("cleanup: same tombstone handled once, not every cycle",
+              removed_calls == [P], removed_calls)
+        # 重新添加后墓碑清除,再删除要能再清一次
+        await G.cleanup_accounts({"accounts": [], "onboard": [],
+                                  "removed": []})
+        await G.cleanup_accounts(data)
+        check("cleanup: re-delete after re-add removes panel files again",
+              removed_calls == [P, P], removed_calls)
+    finally:
+        G.REMOVE_PANEL_ACCOUNT = real_hook
+        G.ACCOUNTS.clear()
+        if hasattr(G.cleanup_accounts, "_panel_removed"):
+            del G.cleanup_accounts._panel_removed
+
+
+asyncio.run(test_cleanup_tombstone_panel_files())
+
 # --------------------------------------- guarded-subset filtering
 async def test_guarded_subset():
     guarded = ["447700903001", "447700903002"]
@@ -1371,7 +1452,7 @@ test_snapshot()
 def test_tab_and_panel():
     import main as PANEL
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     test_snapshot_setup = "447700903600"
     acct = G.Acct(test_snapshot_setup)
     acct.client = FakeGuardClient(test_snapshot_setup)
@@ -1524,7 +1605,8 @@ def test_tab_and_panel():
         "body = '''<form method=\"post\" action=\"/admin/auth\">",
         # 登录状态落盘 round: expiry-aware session check.
         "return token in admin_sessions",
-        "SERVER_PORT = 8000",  # open-source: PORT env
+        # 开源版: SERVER_PORT 走 PORT 环境变量。
+        "SERVER_PORT = 8000",
     ]
     bad_removed = [ln for ln in removed
                    if ln[:40] not in "\n".join(new)
@@ -1561,7 +1643,7 @@ def test_trusted_sessions_display():
     import main as PANEL
     from datetime import datetime, timedelta, timezone
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     P = "447700903700"
     now = datetime.now(timezone.utc)
 
@@ -1687,6 +1769,35 @@ def test_backend_guard_methods():
           and P in be.fetch_pending()["removed"])
     check("backend remove failed-onboard twice returns False",
           be.remove_account(P) is False)
+    # 孤儿账号:不在 accounts 名单、没 onboard 记录,但还有残留痕迹,
+    # 也必须删得掉(面板详情页能打开却报「删除失败」就是这个)。
+    O1 = "447700903801"  # 只剩 acct:<phone>:* 状态键
+    state.put("acct:%s:settings" % O1, "{}")
+    check("backend remove orphan with leftover state keys",
+          be.remove_account(O1) is True
+          and state.keys("acct:%s:" % O1) == []
+          and O1 in be.fetch_pending()["removed"])
+    check("backend remove orphan twice returns False",
+          be.remove_account(O1) is False)
+    O2 = "447700903802"  # 只剩面板会话/meta(bot.panel_account_exists)
+    be.bot.panel_account_exists = lambda ph: ph == O2
+    try:
+        check("backend remove orphan with panel session only",
+              be.remove_account(O2) is True
+              and O2 in be.fetch_pending()["removed"])
+    finally:
+        be.bot.panel_account_exists = None
+    O3 = "447700903803"  # 只剩守护内存名单 ACCOUNTS
+    G.ACCOUNTS[O3] = G.Acct(O3)
+    try:
+        check("backend remove orphan in guardian ACCOUNTS only",
+              be.remove_account(O3) is True
+              and O3 in be.fetch_pending()["removed"])
+    finally:
+        G.ACCOUNTS.pop(O3, None)
+    check("backend remove totally unknown number returns False",
+          be.remove_account("447700903899") is False
+          and "447700903899" not in be.fetch_pending()["removed"])
     check("backend has no rename method (Amendment 6)", not hasattr(be, "rename_account"))
     merged = open(os.path.join(MERGED_DIR, "guardian_backend.py"), encoding="utf-8").read()
     check("backend source has no /guard-rename", "/guard-rename" not in merged)
@@ -1799,7 +1910,7 @@ def test_dashboard_pending_empty():
     real_last = G.LAST_PENDING
     real_accounts = dict(G.ACCOUNTS)
     real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     try:
         G.LAST_PENDING = {"accounts": [], "onboard": [], "per_account": {}, "removed": []}
         G.ACCOUNTS.clear()
@@ -1824,7 +1935,7 @@ def test_guard_list_detail():
     real_sessions = PANEL.SESSIONS_DIR
     PANEL.SESSIONS_DIR = panel_tmp
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     try:
         P1, P2 = _guard_fixture_two_accounts(panel_tmp)
         html = PANEL.guard_page_html()
@@ -3177,7 +3288,7 @@ def test_guard_detail_protection_status():
     from datetime import datetime, timedelta, timezone
     P = "447700904006"
     _real_backend = G.BACKEND
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     acct = G.Acct(P)
     acct.authorized = True
     G.ACCOUNTS[P] = acct
@@ -3862,7 +3973,7 @@ def test_authz_scope():
     PANEL.PANEL_ADMINS_PATH = os.path.join(panel_tmp, "panel_admins.json")
     real_backend = G.BACKEND
     real_owner_env = os.environ.get("OWNER_ID")
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     os.environ["OWNER_ID"] = "999"
     OWNER, OWN, ALL = 999, 555, 777
     P_OWNER, P_OWN, P_ALL = "8617712341195", "8613800138001", "8613800138002"
@@ -4156,7 +4267,7 @@ def test_drag_sort():
     real_owner_env = os.environ.get("OWNER_ID")
     PANEL.SESSIONS_DIR = panel_tmp
     PANEL.PANEL_ADMINS_PATH = os.path.join(panel_tmp, "panel_admins.json")
-    G.BACKEND = GB.GuardianBackend("https://tg-guardian.example.workers.dev", "TOK", "999")
+    G.BACKEND = GB.GuardianBackend("https://tg-guardian.tg-guardian.example.workers.dev", "TOK", "999")
     os.environ["OWNER_ID"] = "999"
     OWNER, OWN = 999, 555
     PA, PB, PC, PD = ("8613800138101", "8613800138102",
