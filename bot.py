@@ -113,7 +113,7 @@ logger = logging.getLogger(__name__)
 
 VERSION = "1.4.44"
 WAKEUP_TEXT = "⚡ TG Guardian：正在唤醒监控端…"
-DEFAULT_SETTINGS = {"auto_code_after": 300, "auto_revoke_after": 600, "alerts_enabled": True, "pause_until": 0, "code_action": "flood", "code_breaker_window_min": 10, "code_breaker_threshold": 3, "code_sync": False}
+DEFAULT_SETTINGS = {"auto_code_after": 300, "auto_revoke_after": 600, "auto_reset_after": 300, "alerts_enabled": True, "pause_until": 0, "code_action": "flood", "code_breaker_window_min": 10, "code_breaker_threshold": 3, "code_sync": False}
 SUSTAIN_DEFAULT_MIN = 30
 SUSTAIN_MAX_MIN = 1440
 SUSTAIN_DURATIONS = [30, 60, 360, 720]
@@ -128,7 +128,7 @@ MINIAPP_RESULT_TTL_MS = 10 * 60 * 1000
 MINIAPP_QR_FRESH_MS = 120 * 1000
 START_NO_ACCOUNTS = "✅ TG Guardian 已启动，监控正在运行。\n\n👥 还没有账号。点下面的「➕ 添加账号」按钮添加第一个账号。"
 
-HELP_TEXT = "🛡️ TG Guardian（多账号）\n\n👥 账号管理\n/accounts - 账号列表和状态\n/rename_account - 改账号名字\n/change_phone - 迁移记录\n/remove_account - 删除一个账号\n\n📋 状态查询\n/status - 整体状态\n/devices - 已登录设备\n/logs - 最近告警\n\n🛡️ 反登录防护\n/login_guard - 防护状态和当前设置\n/flood_status - 已记录的状态\n/security_check - 防护系统配置\n/alert_on - 开启安全异常告警\n/alert_off - 关闭安全异常告警\n/pause_guard - 暂停保护\n/resume_guard - 恢复保护\n/clear_alerts - 手动清空最近告警\n/clear_flood - 手动清除保护状态\n/check_flood - 手动检查保护状态\n\n⏰ 时间设置（验证码倒计时、新设备注销倒计时）、验证码默认处理方案（失效/Flood/熔断/同步）、持续Flood保护都在面板账号详情里设置，改完马上生效\n\n🔧 自检\n/ping - 机器人是否在线\n\nℹ️ 其他\n/start - 启动机器人\n/help - 显示本帮助\n/usage - 指令用法"
+HELP_TEXT = "🛡️ TG Guardian（多账号）\n\n👥 账号管理\n/accounts - 账号列表和状态\n/rename_account - 改账号名字\n/change_phone - 迁移记录\n/remove_account - 删除一个账号\n\n📋 状态查询\n/status - 整体状态\n/devices - 已登录设备\n/logs - 最近告警\n\n🛡️ 反登录防护\n/login_guard - 防护状态和当前设置\n/flood_status - 已记录的状态\n/security_check - 防护系统配置\n/alert_on - 开启安全异常告警\n/alert_off - 关闭安全异常告警\n/pause_guard - 暂停保护\n/resume_guard - 恢复保护\n/clear_alerts - 手动清空最近告警\n/clear_flood - 手动清除保护状态\n/check_flood - 手动检查保护状态\n\n⏰ 时间设置（验证码倒计时、新设备注销倒计时、请求取消倒计时）、验证码默认处理方案（失效/Flood/熔断/同步）、持续Flood保护都在面板账号详情里设置，改完马上生效\n\n🔧 自检\n/ping - 机器人是否在线\n\nℹ️ 其他\n/start - 启动机器人\n/help - 显示本帮助\n/usage - 指令用法"
 
 BOT_COMMANDS = [{"command": "start", "description": "启动机器人"}, {"command": "help", "description": "显示本帮助"}, {"command": "usage", "description": "指令用法"}, {"command": "accounts", "description": "账号列表和状态"}, {"command": "rename_account", "description": "改账号名字"}, {"command": "change_phone", "description": "迁移记录"}, {"command": "remove_account", "description": "删除一个账号"}, {"command": "status", "description": "整体状态"}, {"command": "devices", "description": "已登录设备"}, {"command": "logs", "description": "最近告警"}, {"command": "login_guard", "description": "防护状态和当前设置"}, {"command": "flood_status", "description": "已记录的状态"}, {"command": "security_check", "description": "防护系统配置"}, {"command": "alert_on", "description": "开启安全异常告警"}, {"command": "alert_off", "description": "关闭安全异常告警"}, {"command": "pause_guard", "description": "暂停保护"}, {"command": "resume_guard", "description": "恢复保护"}, {"command": "clear_alerts", "description": "手动清空最近告警"}, {"command": "clear_flood", "description": "手动清除保护状态"}, {"command": "check_flood", "description": "手动检查保护状态"}, {"command": "ping", "description": "机器人是否在线"}]
 
@@ -187,7 +187,7 @@ USAGE_TEXT = (
     + COMMAND_USAGE["/clear_alerts"] + "\n"
     + COMMAND_USAGE["/clear_flood"] + "\n"
     + COMMAND_USAGE["/check_flood"] + "\n"
-    "\n⏰ 时间设置（验证码倒计时、新设备注销倒计时）、验证码默认处理方案（失效/Flood/熔断/同步）、持续Flood保护都在面板账号详情里设置。"
+    "\n⏰ 时间设置（验证码倒计时、新设备注销倒计时、请求取消倒计时）、验证码默认处理方案（失效/Flood/熔断/同步）、持续Flood保护都在面板账号详情里设置。"
 )
 
 MINIAPP_PAGE_HTML = "<!DOCTYPE html>\n<html lang=\"zh-CN\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>添加账号</title>\n<script src=\"https://telegram.org/js/telegram-web-app.js\"></script>\n<style>\nbody{font-family:system-ui,sans-serif;margin:16px;color:var(--tg-theme-text-color,#222);background:var(--tg-theme-bg-color,#fff)}\nh2{font-size:18px;margin:4px 0 12px}\nlabel{display:block;font-size:13px;margin:10px 0 4px;opacity:.8}\ninput,select{width:100%;box-sizing:border-box;padding:10px;font-size:16px;border:1px solid #bbb;border-radius:8px;background:var(--tg-theme-secondary-bg-color,#f4f4f5);color:inherit}\nbutton{width:100%;padding:12px;margin-top:14px;font-size:16px;border:0;border-radius:8px;background:var(--tg-theme-button-color,#2481cc);color:var(--tg-theme-button-text-color,#fff)}\nbutton.ghost{background:transparent;color:#c0392b;border:1px solid #c0392b}\nbutton.alt{background:transparent;color:var(--tg-theme-button-color,#2481cc);border:1px solid var(--tg-theme-button-color,#2481cc)}\n#msg{margin-top:12px;font-size:14px;white-space:pre-wrap}\n#qrImg{display:block;margin:12px auto;max-width:260px;width:100%}\n.hidden{display:none}\n</style>\n</head>\n<body>\n<h2>添加 Telegram 账号</h2>\n<div id=\"authFail\" class=\"hidden\">身份校验失败，请从机器人里的按钮重新打开本页。</div>\n<div id=\"main\" class=\"hidden\">\n  <label>手机号（带国家区号，可带 + 和空格）</label>\n  <input id=\"phone\" inputmode=\"tel\" placeholder=\"例如 +44 1234 567890\">\n  <label>备注名（可空）</label>\n  <input id=\"name\" placeholder=\"例如 主号\">\n  <label>设备类型（不选为默认）</label>\n  <select id=\"devicePool\">\n    <option value=\"\">默认</option>\n    <option value=\"random\">全部随机</option>\n    <option value=\"desktop_windows\">桌面版（Windows）</option>\n    <option value=\"desktop_linux\">桌面版（Linux）</option>\n    <option value=\"macos\">macOS</option>\n    <option value=\"android\">Android</option>\n    <option value=\"ios\">iOS</option>\n  </select>\n  <div id=\"smsBox\">\n    <button id=\"sendBtn\">发送验证码</button>\n    <label>验证码</label>\n    <input id=\"code\" inputmode=\"numeric\" placeholder=\"输入收到的验证码\">\n    <label>二级密码（没有可不填）</label>\n    <input id=\"password\" type=\"password\" placeholder=\"有二级密码就填，没有留空\">\n    <button id=\"submitBtn\">提交登录</button>\n    <button id=\"resendBtn\" class=\"alt\">重新发送验证码</button>\n  </div>\n  <div id=\"qrBox\">\n    <button id=\"qrBtn\" class=\"alt\">改用扫码登录</button>\n    <div id=\"qrView\" class=\"hidden\">\n      <img id=\"qrImg\" alt=\"登录二维码\">\n      <div id=\"qrState\" style=\"text-align:center;font-size:14px\">等待扫码…</div>\n    </div>\n  </div>\n  <button id=\"cancelBtn\" class=\"ghost\">取消添加</button>\n  <div id=\"msg\"></div>\n</div>\n<script>\nvar session = null, qrTimer = null, watchTimer = null, lastQrImage = null;\nvar needPassword = false, flowKind = \"sms\";\nvar $ = function(id){ return document.getElementById(id); };\nfunction show(text){ $(\"msg\").textContent = text || \"\"; }\nfunction api(path, body){\n  var headers = {\"Content-Type\": \"application/json\"};\n  if (session) headers[\"X-Session\"] = session;\n  var ctl = window.AbortController ? new AbortController() : null;\n  var ft = ctl ? setTimeout(function(){ ctl.abort(); }, 10000) : null;\n  return fetch(path, {method: \"POST\", headers: headers,\n    signal: ctl ? ctl.signal : undefined,\n    body: JSON.stringify(body || {})}).then(function(r){\n      if (r.status === 403) throw new Error(\"会话已过期，请重新打开本页\");\n      return r.json();\n    }).then(function(res){\n      if (res && res.session) session = res.session;\n      return res;\n    });\n}\nfunction stopQrPoll(){ if (qrTimer){ clearInterval(qrTimer); qrTimer = null; } }\nfunction stopWatch(){ if (watchTimer){ clearInterval(watchTimer); watchTimer = null; } }\nfunction showDone(){\n  stopQrPoll(); stopWatch();\n  $(\"smsBox\").classList.add(\"hidden\"); $(\"qrBox\").classList.add(\"hidden\");\n  show(\"添加成功，账号已开始监控。可以关闭本页。\");\n  if (window.Telegram && Telegram.WebApp) Telegram.WebApp.close();\n}\nfunction flowEnded(res){\n  stopQrPoll(); stopWatch();\n  $(\"qrView\").classList.add(\"hidden\");\n  $(\"smsBox\").classList.remove(\"hidden\"); $(\"qrBox\").classList.remove(\"hidden\");\n  needPassword = false;\n  show((res && (res.detail || res.error)) || \"添加流程已结束，请重新开始。\");\n}\nfunction watchState(){\n  stopWatch();\n  var tries = 0;\n  watchTimer = setInterval(function(){\n    tries += 1;\n    if (tries === 20){ show(\"还在处理（清理旧会话/发送验证码），请稍等…\"); }\n    if (tries > 45){ stopWatch(); show(\"等待超时：验证码可能没发出去。请点「重新发送验证码」，或看机器人里的消息。\"); return; }\n    api(\"/api/state\", {}).then(function(res){\n      if (!res.ok) return;\n      var st = res.state;\n      if (st === \"code_sent\"){\n        stopWatch();\n        show(\"验证码已发送：填好验证码（有二级密码的一并填），点「提交登录」。\");\n      } else if (st === \"awaiting_2fa\"){\n        stopWatch();\n        needPassword = true;\n        show(\"这个账号有二级密码，请填写二级密码后点「提交登录」。\");\n      } else if (st === \"password_invalid\"){\n        stopWatch();\n        needPassword = true;\n        show(\"二级密码不对，请重新填写后点「提交登录」。\");\n      } else if (st === \"code_invalid\"){\n        stopWatch();\n        show(\"验证码不对或已过期，请重新输入后点「提交登录」。\");\n      } else if (st === \"done\"){\n        showDone();\n      } else if (st === \"failed\" || st === \"send_failed\" || st === \"flood\"){\n        flowEnded(res);\n      } else if (st === \"cancelled\" || st === \"idle\"){\n        stopWatch();\n      }\n    }).catch(function(){ /* transient errors keep polling */ });\n  }, 1000);\n}\nfunction pollQr(){\n  api(\"/api/qr_status\", {}).then(function(res){\n    if (res.state === \"done\"){ showDone(); return; }\n    if (res.state === \"awaiting_2fa\"){\n      stopQrPoll();\n      needPassword = true;\n      $(\"qrState\").textContent = \"已扫码，这个账号有二级密码\";\n      show(\"请在上面的二级密码框填写后，点「提交登录」。\");\n      watchState();\n      return;\n    }\n    if (!res.ok){ flowEnded(res); return; }\n    if (res.image_b64 && res.image_b64 !== lastQrImage){\n      lastQrImage = res.image_b64;\n      $(\"qrImg\").src = \"data:image/png;base64,\" + res.image_b64;\n      $(\"qrState\").textContent = \"等待扫码…\";\n    }\n  }).catch(function(e){ show(e.message); stopQrPoll(); });\n}\n$(\"sendBtn\").onclick = function(){\n  show(\"正在发送验证码…\");\n  api(\"/api/start\", {phone: $(\"phone\").value, name: $(\"name\").value, device_pool: $(\"devicePool\").value}).then(function(res){\n    if (!res.ok){ show(res.detail || res.error || \"登记失败\"); return; }\n    if (res.resumed && res.state === \"code_sent\"){\n      show(\"验证码已发送：填好验证码（有二级密码的一并填），点「提交登录」。\");\n      return;\n    }\n    if (res.resumed && res.state === \"code_invalid\"){\n      show(\"验证码不对或已过期，请重新输入后点「提交登录」。\");\n      return;\n    }\n    if (res.resumed && res.state === \"awaiting_2fa\"){\n      needPassword = true;\n      show(\"这个账号有二级密码，请填写二级密码后点「提交登录」。\");\n      return;\n    }\n    if (res.resumed && res.state === \"password_invalid\"){\n      needPassword = true;\n      show(\"二级密码不对，请重新填写后点「提交登录」。\");\n      return;\n    }\n    if (res.resumed && res.state === \"code_received\"){\n      show(\"正在登录…\");\n      watchState();\n      return;\n    }\n    show(\"验证码发送中…\");\n    watchState();\n  }).catch(function(e){ show(e.message); });\n};\n$(\"resendBtn\").onclick = function(){\n  api(\"/api/send_code\", {}).then(function(res){\n    if (!res.ok){ show(res.detail || res.error || \"发送失败\"); return; }\n    needPassword = false;\n    $(\"code\").value = \"\";\n    show(\"验证码重新发送中…\");\n    watchState();\n  }).catch(function(e){ show(e.message); });\n};\n$(\"submitBtn\").onclick = function(){\n  if (needPassword){\n    api(\"/api/submit_password\", {password: $(\"password\").value}).then(function(res){\n      if (!res.ok){ show(res.detail || res.error || \"提交失败\"); return; }\n      show(\"正在验证…\");\n      watchState();\n    }).catch(function(e){ show(e.message); });\n    return;\n  }\n  if (flowKind === \"qr\"){\n    show(\"先扫码，扫完如果账号有二级密码，这里会提示你填。\");\n    return;\n  }\n  api(\"/api/submit_code\", {code: $(\"code\").value, password: $(\"password\").value}).then(function(res){\n    if (!res.ok){ show(res.detail || res.error || \"提交失败\"); return; }\n    show(\"正在登录…\");\n    watchState();\n  }).catch(function(e){ show(e.message); });\n};\n$(\"qrBtn\").onclick = function(){\n  api(\"/api/qr_start\", {phone: $(\"phone\").value, name: $(\"name\").value, device_pool: $(\"devicePool\").value}).then(function(res){\n    if (!res.ok){ show(res.detail || res.error || \"二维码生成失败\"); return; }\n    flowKind = \"qr\";\n    lastQrImage = null;\n    $(\"qrImg\").removeAttribute(\"src\");\n    $(\"qrView\").classList.remove(\"hidden\");\n    $(\"qrState\").textContent = \"二维码生成中…\";\n    show(\"\");\n    stopQrPoll();\n    qrTimer = setInterval(pollQr, 3000);\n    pollQr();\n  }).catch(function(e){ show(e.message); });\n};\n$(\"cancelBtn\").onclick = function(){\n  stopQrPoll(); stopWatch();\n  api(\"/api/cancel\", {}).then(function(){\n    $(\"qrView\").classList.add(\"hidden\");\n    $(\"smsBox\").classList.remove(\"hidden\"); $(\"qrBox\").classList.remove(\"hidden\");\n    needPassword = false; flowKind = \"sms\";\n    show(\"已取消添加。\");\n  }).catch(function(e){ show(e.message); });\n};\ndocument.addEventListener(\"touchstart\",function(e){if(!e.target.closest(\"input,select,textarea,button\")){if(document.activeElement)document.activeElement.blur();}},{passive:true});\n(function init(){\n  var tg = window.Telegram && Telegram.WebApp;\n  if (tg) tg.ready();\n  fetch(\"/api/auth\", {method: \"POST\", headers: {\"Content-Type\": \"application/json\"},\n    body: JSON.stringify({init_data: tg ? tg.initData : \"\"})}).then(function(r){\n      if (!r.ok) throw new Error(\"auth\");\n      return r.json();\n    }).then(function(res){\n      session = res.session;\n      $(\"main\").classList.remove(\"hidden\");\n    }).catch(function(){\n      $(\"authFail\").classList.remove(\"hidden\");\n    });\n})();\n</script>\n</body>\n</html>\n"
@@ -850,7 +850,7 @@ class _Store:
         if not isinstance(raw, dict):
             return dict(DEFAULT_SETTINGS)
         out = dict(DEFAULT_SETTINGS)
-        for k in ("auto_code_after", "auto_revoke_after"):
+        for k in ("auto_code_after", "auto_revoke_after", "auto_reset_after"):
             try:
                 v = float(raw.get(k))
             except (TypeError, ValueError):
@@ -1063,6 +1063,25 @@ class _Store:
             r = await _maybe_await(gs_fn(self.s, phone, fn))
             return r if isinstance(r, dict) else {"ok": True, "result": None}
         return await self.mutate_indexed(phone, "code_index", "code:", "id", fn)
+
+    async def get_reset_events(self, phone):
+        fn = self._gs("get_reset_events")
+        if fn is not None:
+            return list(await _maybe_await(fn(self.s, phone)) or [])
+        return await self._read_indexed(phone, "reset_index", "reset:")
+
+    async def save_reset_events(self, phone, items):
+        fn = self._gs("save_reset_events")
+        if fn is not None:
+            return await _maybe_await(fn(self.s, phone, items))
+        return await self._save_indexed(phone, "reset_index", "reset:", items, "id")
+
+    async def mutate_reset_events(self, phone, fn):
+        gs_fn = self._gs("mutate_reset_events")
+        if gs_fn is not None:
+            r = await _maybe_await(gs_fn(self.s, phone, fn))
+            return r if isinstance(r, dict) else {"ok": True, "result": None}
+        return await self.mutate_indexed(phone, "reset_index", "reset:", "id", fn)
 
     # -- flood / sessions / heartbeat / probe ------------------------------
     async def get_frozen(self, phone):
@@ -1583,6 +1602,8 @@ class Bot:
         open_dev = [p for p in pending if p.get("status") == "pending"]
         code_events = await self.store.get_code_events(phone)
         open_code = [c for c in code_events if c.get("status") == "pending"]
+        reset_events = await self.store.get_reset_events(phone)
+        open_reset = [c for c in reset_events if c.get("status") == "pending"]
         frozen = await self.store.get_frozen(phone)
         sustain_rec = await self.store.get_sustain(phone)
         hb = await self.store.get_heartbeat(phone)
@@ -1601,7 +1622,9 @@ class Bot:
             "acct": acct, "settings": settings,
             "guardSec": settings["auto_code_after"],
             "revokeSec": settings["auto_revoke_after"],
-            "open": open_dev, "openCode": open_code, "frozen": frozen,
+            "resetSec": settings.get("auto_reset_after", 300),
+            "open": open_dev, "openCode": open_code,
+            "openReset": open_reset, "frozen": frozen,
             "sustainLoop": bool(sustain_rec and sustain_rec.get("mode") == "loop"),
             "hb": hb, "hbAgeMin": hb_age_min,
             "sessionCount": session_count, "sessionsRaw": sessions_raw,
@@ -1644,7 +1667,10 @@ class Bot:
         codes = await self.store.get_code_events(phone)
         for c in codes:
             await self.store.raw_delete(_acct_key(phone, "code:" + str(c.get("id"))))
-        for key in ("pending_index", "code_index", "code_frozen", "alerts",
+        resets = await self.store.get_reset_events(phone)
+        for c in resets:
+            await self.store.raw_delete(_acct_key(phone, "reset:" + str(c.get("id"))))
+        for key in ("pending_index", "code_index", "reset_index", "code_frozen", "alerts",
                     "sessions", "mtproto_heartbeat", "settings", "session_string"):
             await self.store.raw_delete(_acct_key(phone, key))
 
@@ -1654,7 +1680,7 @@ class Bot:
             # Moves every key under the old prefix (broader than the
             # Worker's fixed list); the count it returns counts all of them.
             return await _maybe_await(gs_fn(self.state, old_phone, new_phone))
-        fixed = ["pending_index", "code_index", "code_frozen", "alerts", "sessions",
+        fixed = ["pending_index", "code_index", "reset_index", "code_frozen", "alerts", "sessions",
                  "mtproto_heartbeat", "settings", "flood_probe", "flood_triggers",
                  "sustain", "session_string"]
         moved = 0
@@ -1670,6 +1696,12 @@ class Bot:
             if raw is not None:
                 await self.store.raw_put(_acct_key(new_phone, "code:" + str(c.get("id"))), raw)
                 moved += 1
+        resets = await self.store.get_reset_events(old_phone)
+        for c in resets:
+            raw = await self.store.raw_get(_acct_key(old_phone, "reset:" + str(c.get("id"))))
+            if raw is not None:
+                await self.store.raw_put(_acct_key(new_phone, "reset:" + str(c.get("id"))), raw)
+                moved += 1
         for key in fixed:
             raw = await self.store.raw_get(_acct_key(old_phone, key))
             if raw is not None:
@@ -1679,6 +1711,8 @@ class Bot:
             await self.store.raw_delete(_acct_key(old_phone, "pending:" + str(p.get("hash"))))
         for c in codes:
             await self.store.raw_delete(_acct_key(old_phone, "code:" + str(c.get("id"))))
+        for c in resets:
+            await self.store.raw_delete(_acct_key(old_phone, "reset:" + str(c.get("id"))))
         for key in fixed:
             await self.store.raw_delete(_acct_key(old_phone, key))
         return moved
@@ -1741,6 +1775,34 @@ class Bot:
         elif kind != "allow":
             await self.send_message(chat_id, "正在触发Flood保护，完成后会通知你预计恢复时间。")
 
+    async def handle_reset_decision(self, cb, kind, phone, ident):
+        events = await self.store.get_reset_events(phone)
+        item = next((c for c in events if str(c.get("id")) == str(ident)), None)
+        await self.answer_callback(
+            cb.get("id"),
+            "已同意这次重置" if kind == "allow" else "已安排立刻取消")
+        chat_id = cb.get("message", {}).get("chat", {}).get("id")
+        if not item:
+            return await self.send_message(chat_id, "⚠️ 没找到这条请求记录，可能已处理或已过期。")
+        if item.get("status") != "pending":
+            done = ("已同意" if item.get("status") == "allow"
+                    else "已取消" if item.get("status") == "cancel" else "已处理")
+            return await self.send_message(chat_id, f"这条请求已经是「{done}」状态，不用重复操作。")
+        decided_at = _iso_now()
+        await self.store.mutate_reset_events(phone, lambda lst: (
+            {"next": [dict(c, status=kind, decided_at=decided_at)
+                      if str(c.get("id")) == str(ident) and c.get("status") == "pending" else c
+                      for c in lst], "result": {}}
+            if any(str(c.get("id")) == str(ident) and c.get("status") == "pending" for c in lst)
+            else {"result": {}}))
+        verdict = ("✅ 已同意这次重置请求" if kind == "allow"
+                   else "⛔ 正在取消，监控端确认后会再通知。")
+        label = await self.account_label_for(phone)
+        verdict_text = f"⚠️ TG Guardian【{label}】：有人正在请求重置二级密码（2FA）！\n\n{verdict}"
+        await self.edit_message(chat_id, cb.get("message", {}).get("message_id"),
+                                verdict_text)
+        await self._edit_other_alert_copies(item, chat_id, verdict_text)
+
     async def handle_decision(self, cb, kind, phone, hash_str):
         pending = await self.store.get_pending_list(phone)
         item = next((p for p in pending if str(p.get("hash")) == str(hash_str)), None)
@@ -1789,14 +1851,17 @@ class Bot:
             paused = 0
             dev = 0
             code = 0
+            reset = 0
             for acct in accounts:
                 summary = await self.account_summary(acct)
                 if is_paused(summary["settings"]):
                     paused += 1
                 dev += len(summary["open"])
                 code += len(summary["openCode"])
+                reset += len(summary["openReset"])
             paused_note = f"（{paused} 个已暂停）" if paused else ""
-            pending = f"新设备 {dev} · 验证码 {code}" if (dev + code) else "无"
+            pending = (f"新设备 {dev} · 验证码 {code} · 请求 {reset}"
+                       if (dev + code + reset) else "无")
             return await self.send_message(
                 chat_id,
                 f"✅ TG Guardian 已启动，监控正在运行。\n\n🛡️ 受保护账号：{len(accounts)} 个{paused_note}\n🚨 待处理：{pending}\n\n发 /help 看全部指令。",
@@ -1902,6 +1967,7 @@ class Bot:
                         f"设备快照：{str(s['sessionCount']) + ' 个已确认设备' if s['sessionCount'] is not None else '（快照在服务器本地）'}\n"
                         f"待确认的新设备：{str(len(s['open'])) + f' 个，{s['revokeSec']} 秒内没回复会自动注销' if s['open'] else '无'}\n"
                         f"待确认的验证码请求：{str(len(s['openCode'])) + f' 个，{s['guardSec']} 秒内没回复会自动触发Flood保护' if s['openCode'] else '无'}\n"
+                        f"待确认的请求：{str(len(s['openReset'])) + f' 个，{s['resetSec']} 秒内没回复会自动取消' if s['openReset'] else '无'}\n"
                         f"登录功能：{frozen_line(s['frozen'], s['sustainLoop'])}\n"
                         f"异常告警：{'开 ✅' if s['settings']['alerts_enabled'] else '关（只自动处理，不弹窗）'}\n"
                         + (f"保护状态：{pause_line(s['settings'])}\n" if pause_line(s['settings']) else ""))
@@ -2040,13 +2106,15 @@ class Bot:
                         f"{'（已关闭）' if not _st.get('code_breaker_threshold', 3) else ''}"
                         f"{' · 已同步方案' if _st.get('code_sync') else ''}\n"
                         f"新设备自动注销：{s['revokeSec']} 秒无回复 → 自动注销\n"
+                        f"请求自动取消：{'🚨 紧急状态：一出现立刻取消' if s['resetSec'] == 0 else f"{s['resetSec']} 秒无回复 → 自动取消"}\n"
                         f"异常告警：{'开 ✅' if s['settings']['alerts_enabled'] else '关（只自动处理，不弹窗）'}\n"
                         + (f"保护状态：{pause_line(s['settings'])}\n" if pause_line(s['settings']) else "")
                         + f"待确认的新设备：{str(len(s['open'])) + ' 个' if s['open'] else '无'}\n"
                         f"待确认的验证码请求：{str(len(s['openCode'])) + ' 个' if s['openCode'] else '无'}\n"
+                        f"待确认的请求：{str(len(s['openReset'])) + ' 个' if s['openReset'] else '无'}\n"
                         f"Flood 状态：{frozen_line(s['frozen'], s['sustainLoop'])}\n"
                         f"持续Flood保护：{sustain_line(sustain)}\n")
-            out += "\n改设置：验证码倒计时、新设备注销倒计时、验证码默认处理方案都在面板账号详情里改，改完马上生效。"
+            out += "\n改设置：验证码倒计时、新设备注销倒计时、请求取消倒计时、验证码默认处理方案都在面板账号详情里改，改完马上生效。"
             return await self.send_message(chat_id, out, True)
         if cmd == "/flood_status":
             res = await self.store.resolve_account_arg(args, cmd, accounts=await self._visible_guard_accounts(from_id))
@@ -2342,6 +2410,20 @@ class Bot:
                 return
             await self.handle_code_decision(cb, "deny", p["phone"], p["id"])
             self._wake(f"code_deny:{p['phone']}:{p['id']}:{now_s}")
+            return
+        if data.startswith("reset_allow:"):
+            p = parse_cb("reset_allow:")
+            if not await _phone_gate(p["phone"]):
+                return
+            await self.handle_reset_decision(cb, "allow", p["phone"], p["id"])
+            self._wake(f"reset_allow:{p['phone']}:{p['id']}:{now_s}")
+            return
+        if data.startswith("reset_cancel:"):
+            p = parse_cb("reset_cancel:")
+            if not await _phone_gate(p["phone"]):
+                return
+            await self.handle_reset_decision(cb, "cancel", p["phone"], p["id"])
+            self._wake(f"reset_cancel:{p['phone']}:{p['id']}:{now_s}")
             return
         if data.startswith("allow:"):
             p = parse_cb("allow:")

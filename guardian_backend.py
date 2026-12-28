@@ -16,7 +16,7 @@ What each method now does (Worker endpoint it replaces):
 - fetch_pending()          GET /pending — builds the same payload
                            shape (accounts, removed, onboard,
                            per_account with pending / code_events /
-                           settings / flood_probe / flood_probe_result
+                           reset_events / settings / flood_probe
                            / alerts / sustain / session_string; plus
                            the legacy top-level fields for the first
                            account).
@@ -34,6 +34,8 @@ What each method now does (Worker endpoint it replaces):
                            buttons)
 - sync_new_device()        POST /sync (stores the device and sends
                            the owner alert with allow/revoke buttons)
+- report_reset_alert()     2FA password-reset request: store + alert
+                           with allow / cancel-now buttons
 - report_device_decision() POST /device-decision (monitor write-back)
 - report_code_freeze()     POST /code-freeze (flood count + recovery
                            estimate + sustain reschedule; returns the
@@ -403,6 +405,7 @@ class GuardianBackend:
                 per_account[phone] = {
                     "pending": gs.get_pending_list(self.state, phone),
                     "code_events": gs.get_code_events(self.state, phone),
+                    "reset_events": gs.get_reset_events(self.state, phone),
                     "settings": gs.get_settings(self.state, phone),
                     "flood_probe": gs.get_flood_probe(self.state, phone),
                     "flood_probe_result": gs.get_flood_probe_result(
@@ -417,7 +420,7 @@ class GuardianBackend:
             except Exception as exc:  # noqa: BLE001
                 log.warning("fetch_pending failed for %s: %s", phone, exc)
                 per_account[phone] = {
-                    "pending": [], "code_events": [],
+                    "pending": [], "code_events": [], "reset_events": [],
                     "settings": dict(gs.DEFAULT_SETTINGS),
                     "flood_probe": None, "flood_probe_result": None,
                     "alerts": [], "sustain": None,
@@ -434,6 +437,8 @@ class GuardianBackend:
             "per_account": per_account,
             "pending": list(first_per["pending"]) if first_per else [],
             "code_events": list(first_per["code_events"])
+            if first_per else [],
+            "reset_events": list(first_per.get("reset_events", []))
             if first_per else [],
             "settings": dict(first_per["settings"]) if first_per
             else dict(gs.DEFAULT_SETTINGS),
@@ -470,7 +475,8 @@ class GuardianBackend:
 
     # ------------------------------------------------------------ guard tab
     def update_settings(self, phone, auto_code_after=None,
-                        auto_revoke_after=None, alerts_enabled=None,
+                        auto_revoke_after=None, auto_reset_after=None,
+                        alerts_enabled=None,
                         code_action=None, code_breaker_window_min=None,
                         code_breaker_threshold=None, code_sync=None,
                         sync_to_others=False, sync_phones=None):
@@ -488,6 +494,7 @@ class GuardianBackend:
         updates = {}
         for k, v in (("auto_code_after", auto_code_after),
                      ("auto_revoke_after", auto_revoke_after),
+                     ("auto_reset_after", auto_reset_after),
                      ("alerts_enabled", alerts_enabled),
                      ("code_action", code_action),
                      ("code_breaker_window_min", code_breaker_window_min),
@@ -1024,6 +1031,168 @@ class GuardianBackend:
             self._send_owner(alert_text, keyboard=kb, phone=phone,
                              store_message_id=self._store_device_msg_id(phone, item["hash"]))
         return True
+
+    def report_reset_alert(self, phone, event_id, info=None):
+        """2FA password-reset request from 777000: store the event and
+        alert with 同意 / 立刻取消 buttons (no buttons in the emergency
+        state, countdown 0: the monitor cancels at once). `info` may
+        carry location/device parsed from the service message.
+        Returns True when stored (or already known)."""
+        phone = gs.normalize_phone(phone)
+        if not phone or event_id is None or str(event_id) == "":
+            return False
+        info = info if isinstance(info, dict) else {}
+        detected_at = _iso_now()
+        item = {"id": str(event_id), "detected_at": detected_at,
+                "status": "pending",
+                "location": str(info.get("location") or ""),
+                "device": str(info.get("device") or "")}
+        holder = {}
+
+        def _apply(events):
+            existing = next((c for c in events
+                             if str(c.get("id")) == str(event_id)), None)
+            if existing is not None:
+                holder["already"] = True
+                return {"result": {"already": True}}
+            nxt = [c for c in events if str(c.get("id")) != str(event_id)]
+            nxt.append(item)
+            return {"next": nxt, "result": {"already": False}}
+
+        try:
+            gs.mutate_reset_events(self.state, phone, _apply)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("report_reset_alert failed: %s", exc)
+            return False
+        if holder.get("already"):
+            return True
+        label = self._label(phone)
+        try:
+            gs.append_alert(self.state, phone,
+                            "[%s] 请求（密码重置）待确认" % detected_at)
+        except Exception:  # noqa: BLE001
+            pass
+        settings = gs.get_settings(self.state, phone)
+        reset_sec = settings.get("auto_reset_after", 300)
+        paused = is_paused(settings)
+        detail = ""
+        if item["location"] or item["device"]:
+            detail = "\n" + " · ".join(
+                x for x in (item["location"], item["device"]) if x) + "\n"
+        if paused:
+            alert_text = (
+                "⚠️ TG Guardian【%s】：有人正在请求重置二级密码（2FA）！%s\n"
+                "7 天内不取消，对方就能不用原密码改掉二级密码。\n"
+                "是你本人吗？不是就点「立刻取消」。%s"
+                % (label, detail, self._pause_note(settings)))
+        elif reset_sec == 0:
+            alert_text = (
+                "⚠️ TG Guardian【%s】：有人正在请求重置二级密码（2FA）！%s\n"
+                "🚨 紧急状态（倒计时 0）：已立刻自动取消这次请求（密码重置）。\n"
+                "是你本人要重置的话，去面板把请求倒计时改回大于 0 再重新请求。"
+                % (label, detail))
+        else:
+            alert_text = (
+                "⚠️ TG Guardian【%s】：有人正在请求重置二级密码（2FA）！%s\n"
+                "7 天内不取消，对方就能不用原密码改掉二级密码。\n"
+                "是你本人吗？不是就点「立刻取消」。\n"
+                "%s 秒内没回复会自动取消。"
+                % (label, detail, reset_sec))
+        kb = {"inline_keyboard": [
+            [{"text": "✅ 同意",
+              "callback_data": "reset_allow:%s:%s" % (phone, item["id"])}],
+            [{"text": "⛔ 立刻取消",
+              "callback_data": "reset_cancel:%s:%s" % (phone, item["id"])}],
+        ]}
+        if reset_sec == 0 and not paused:
+            kb = None  # 紧急状态已立刻取消，不再给按钮
+        if settings.get("alerts_enabled") is not False:
+            self._send_owner(alert_text, keyboard=kb, phone=phone,
+                             store_message_id=self._store_reset_msg_id(
+                                 phone, item["id"]))
+        return True
+
+    def _store_reset_msg_id(self, phone, event_id):
+        """Same contract as _store_code_msg_id, for reset events."""
+        def _store(chat_id, mid):
+            if not isinstance(mid, int):
+                return
+            def _apply(events):
+                rec = next((c for c in events
+                            if str(c.get("id")) == str(event_id)), None)
+                if rec is None or rec.get("status") != "pending":
+                    return {"result": {}}
+                msgs = rec.get("alert_messages")
+                if not isinstance(msgs, dict):
+                    msgs = {}
+                msgs[str(chat_id)] = mid
+                rec["alert_messages"] = msgs
+                if str(chat_id) == str(self.owner_id):
+                    rec["alert_message_id"] = mid
+                return {"next": events, "result": {}}
+            try:
+                gs.mutate_reset_events(self.state, phone, _apply)
+            except Exception:  # noqa: BLE001
+                pass
+        return _store
+
+    def report_reset_decision(self, phone, event_id, status):
+        """Write a reset event's outcome back (allow / cancel / failed):
+        flip a pending record, append the closure line, edit the bot
+        alert copies to the verdict. Already-decided records are left
+        untouched. Returns True when flipped."""
+        phone = gs.normalize_phone(phone)
+        if not phone or str(status) not in ("allow", "cancel", "failed"):
+            return False
+        try:
+            events = gs.get_reset_events(self.state, phone)
+        except Exception:  # noqa: BLE001
+            return False
+        item = next((c for c in events
+                     if str(c.get("id")) == str(event_id)), None)
+        if item is None or item.get("status") != "pending":
+            return False
+        decided_at = _iso_now()
+
+        def _apply(lst):
+            rec = next((c for c in lst
+                        if str(c.get("id")) == str(event_id)), None)
+            if rec is None or rec.get("status") != "pending":
+                return {"result": {}}
+            rec["status"] = status
+            rec["decided_at"] = decided_at
+            rec["decided_by"] = "monitor"
+            return {"next": lst, "result": {}}
+
+        try:
+            gs.mutate_reset_events(self.state, phone, _apply)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("report_reset_decision failed: %s", exc)
+            return False
+        word = {"allow": "已同意这次重置请求",
+                "cancel": "已取消重置请求",
+                "failed": "取消重置请求失败"}[status]
+        try:
+            gs.append_alert(self.state, phone,
+                            "[%s] 请求（密码重置）结案：事件 %s — %s（监控端回写）"
+                            % (decided_at, item.get("id"), word))
+        except Exception:  # noqa: BLE001
+            pass
+        self._edit_reset_alert(phone, status, item)
+        return True
+
+    def _edit_reset_alert(self, phone, status, item):
+        """Edit every copy of the bot's reset alert to the verdict."""
+        if not self.bot or not self.owner_id:
+            return
+        verdict = {"allow": "✅ 已同意这次重置请求",
+                   "cancel": "⛔ 已取消，二级密码不会被重置。",
+                   "failed": "⚠️ 取消失败，请在 Telegram 里手动点拒绝按钮。"}[status]
+        label = self._label(phone)
+        text = ("⚠️ TG Guardian【%s】：有人正在请求重置二级密码（2FA）！\n\n%s"
+                % (label, verdict))
+        for chat_id, msg_id in self._alert_copies(item):
+            self._run(self.bot.edit_message(chat_id, msg_id, text))
 
     def report_device_decision(self, phone, hash_str, status):
         """Write a device record's outcome back (Worker /device-decision,

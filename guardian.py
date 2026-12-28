@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.11)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.12)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -173,6 +173,8 @@ Env vars (set on the panel service at cutover; see CUTOVER.md):
   POLL_INTERVAL    seconds between decision polls, default 120
   AUTO_REVOKE_AFTER seconds of silence before auto-revoke, default 600
   AUTO_CODE_AFTER  seconds of silence before auto code protection, default 300
+  AUTO_RESET_AFTER seconds before auto-cancel of a 2FA password-reset
+                   request (777000 inline button), default 300; 0 = at once
   STATE_FILE       snapshot file, default sessions/guardian_devices.json
   (There is NO SESSION_STRING handling in the merged build: guarded
   accounts use the panel's own session files, never env/KV strings,
@@ -217,6 +219,13 @@ try:
     from telethon.tl.functions.account import InvalidateSignInCodesRequest
 except Exception:  # noqa: BLE001
     InvalidateSignInCodesRequest = None
+try:
+    # 官方取消 2FA 密码重置的接口（account.declinePasswordReset）；
+    # 777000 的取消按钮不一定是 callback 型（实测解析不到），
+    # 直接调接口最可靠，按钮点击只作兜底。
+    from telethon.tl.functions.account import DeclinePasswordResetRequest
+except Exception:  # noqa: BLE001
+    DeclinePasswordResetRequest = None
 from telethon.tl.functions.auth import CheckPasswordRequest
 
 logging.basicConfig(
@@ -226,7 +235,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.11"
+VERSION = "v0.7.12"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -340,8 +349,9 @@ FAST_CHECK_INTERVAL = 3    # seconds between session checks while a code was jus
 FAST_CHECK_WINDOW = 300    # seconds of fast checking after a code alert
 AUTO_REVOKE_AFTER = int(os.environ.get("AUTO_REVOKE_AFTER", "600") or 600)
 AUTO_CODE_AFTER = int(os.environ.get("AUTO_CODE_AFTER", "300") or 300)
+AUTO_RESET_AFTER = int(os.environ.get("AUTO_RESET_AFTER", "300") or 300)
 RECONCILE_GRACE_SECONDS = 180  # KV device records younger than this stay with check_once/process_pending (v0.5.30)
-HEARTBEAT_INTERVAL = int(os.environ.get("HEARTBEAT_INTERVAL", "300") or 300)
+HEARTBEAT_INTERVAL = int(os.environ.get("HEARTBEAT_INTERVAL", "60") or 60)
 _GUARDIAN_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sessions")
 STATE_FILE = os.environ.get(
     "STATE_FILE", os.path.join(_GUARDIAN_DIR, "guardian_devices.json"))
@@ -404,6 +414,155 @@ def _looks_like_login_code(text: str) -> bool:
     return bool(_extract_login_codes(text))
 
 
+# 2FA 密码重置请求:777000 服务消息带 inline 拒绝/取消按钮,7 天内
+# 不取消就能无原密码改二级密码。检测只认重置语义 + 还没被取消;
+# 按钮数据在点击时从原消息现读,不存。
+_RESET_MARKERS = (
+    "request to reset password",
+    "reset your telegram password",
+    "reset your password",
+    "2-step verification password",
+    "重置二级密码",
+    "重置密码",
+)
+_RESET_DONE_MARKERS = ("request canceled", "request cancelled",
+                       "请求已取消", "已取消请求")
+
+
+def _looks_like_reset_request(text: str) -> bool:
+    low = (text or "").lower()
+    if any(m in low for m in _RESET_DONE_MARKERS):
+        return False
+    return any(m in low for m in _RESET_MARKERS)
+
+
+def _is_no_reset_in_progress(exc) -> bool:
+    """True if declinePasswordReset says no reset is in progress —
+    the owner already cancelled it manually (or it expired), so the
+    pending record should close instead of retrying forever
+    (2026-12-29: manual cancel left the local pending retrying)."""
+    blob = " ".join(str(getattr(exc, attr, "") or "")
+                    for attr in ("message", "error_message", "code"))
+    blob = (blob + " " + str(exc)).lower()
+    return ("no password reset is in progress" in blob
+            or "password reset is not in progress" in blob
+            or "reset_not_in_progress" in blob
+            or "no reset in progress" in blob)
+
+
+async def _reset_still_pending(acct) -> bool:
+    """Authoritative check before the poll creates a pending record:
+    account.getPassword carries pending_reset_date while a reset is
+    in progress. A cancelled message can keep its original text (no
+    "Request Canceled" edit), so text alone cannot tell. Returns
+    False only on a definite "no pending reset"; any failure falls
+    back to True so a real request is never missed."""
+    if acct.client is None:
+        return True
+    try:
+        pwd = await acct.client(GetPasswordRequest())
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] reset pending check failed: %s",
+                    acct.phone, exc)
+        return True
+    if not hasattr(pwd, "pending_reset_date"):
+        return True
+    return bool(getattr(pwd, "pending_reset_date"))
+
+
+def _reset_request_info(text: str) -> dict:
+    """Location/Device lines of the reset service message (display only)."""
+    info = {"location": "", "device": ""}
+    for line in (text or "").splitlines():
+        line = line.strip()
+        if line.lower().startswith("location:"):
+            info["location"] = line.split(":", 1)[1].strip()
+        elif line.lower().startswith("device:"):
+            info["device"] = line.split(":", 1)[1].strip()
+    return info
+
+
+def _reset_buttons(msg):
+    """All inline buttons of a message, normalized to dicts.
+
+    Sources, in order: Telethon's msg.buttons wrapper, then the raw
+    reply_markup rows (the wrapper can miss buttons whose type it does
+    not know). Each entry: {text, data, url, kind} where kind is the
+    button class name. Newer TL schemas nest the payload under
+    button.type (InlineButtonTypeCallback.data / ...Url.url), older
+    ones carry .data/.url directly — read both. Button data/url values
+    are used transiently for the click only, never logged or stored.
+    """
+    raw = []
+    rows = getattr(msg, "buttons", None) or []
+    for row in rows:
+        if isinstance(row, (list, tuple)):
+            raw.extend(row)
+        elif row is not None:
+            raw.append(row)
+    if not raw:
+        markup = getattr(msg, "reply_markup", None)
+        for row in getattr(markup, "rows", None) or []:
+            raw.extend(getattr(row, "buttons", None) or [])
+    buttons = []
+    for b in raw:
+        if b is None:
+            continue
+        inner = getattr(b, "button", None) or b
+        btype = getattr(inner, "type", None)
+        data = getattr(b, "data", None) or getattr(inner, "data", None) \
+            or getattr(btype, "data", None)
+        url = getattr(b, "url", None) or getattr(inner, "url", None) \
+            or getattr(btype, "url", None)
+        buttons.append({
+            "text": str(getattr(b, "text", "") or getattr(inner, "text", "")
+                        or ""),
+            "data": data,
+            "url": url,
+            "kind": type(inner).__name__,
+        })
+    return buttons
+
+
+def _describe_reset_buttons(buttons) -> str:
+    """Button structure for logs: text + class + payload kind only.
+    Never the callback data or URL (may carry a token)."""
+    if not buttons:
+        return "none"
+    parts = []
+    for b in buttons:
+        payload = "callback" if b.get("data") else \
+            "url" if b.get("url") else "plain"
+        parts.append("%r:%s:%s" % (b.get("text", ""), b.get("kind", "?"),
+                                   payload))
+    return ", ".join(parts)
+
+
+def _reset_cancel_button(msg):
+    """The cancel/decline inline button of a reset message, or None.
+
+    Any button type counts (callback or url): a cancel-worded text
+    wins, a lone button is next, then the first actionable button
+    that does not read as allow/confirm. Returns the normalized dict
+    from _reset_buttons."""
+    buttons = _reset_buttons(msg)
+    if not buttons:
+        return None
+    for b in buttons:
+        t = b["text"].lower()
+        if any(w in t for w in ("cancel", "decline", "reject",
+                                "取消", "拒绝", "❌", "⛔")):
+            return b
+    if len(buttons) == 1:
+        return buttons[0]
+    for b in buttons:
+        t = b["text"].lower()
+        if (b.get("data") or b.get("url")) and not any(
+                w in t for w in ("allow", "confirm", "yes", "同意", "确认")):
+            return b
+    return None
+
+
 class Acct:
     """Per-account runtime state. One instance per monitored Telegram
     account; the main (seed) account keeps the legacy session file."""
@@ -422,6 +581,13 @@ class Acct:
         self.session_name = _tmp_session_base("onboard", phone)
         # Message ids of 777000 code messages already alerted on (dedupe).
         self.seen_code_messages = set()
+        # 777000 密码重置请求消息去重 + 取消失败重试退避。
+        self.seen_reset_messages = set()
+        self.reset_done = set()
+        self.reset_retry_at = {}
+        self.reset_inflight = set()
+        # 取消失败只告警一次/请求,后续 60 秒重试静默(防刷屏)。
+        self.reset_fail_alerted = set()
         # Code alerts are ignored until this epoch time — set while a
         # freeze runs, because the freeze itself requests codes.
         self.suppress_until = 0.0
@@ -458,6 +624,9 @@ class Acct:
         # (the tuple holds the secret itself, for comparison).
         self.onboard_code_used = None
         self.onboard_password_used = None
+        # Verified 2FA from this onboard flow (memory only, never
+        # logged): handed to ONBOARD_SAVE for meta password_2fa.
+        self.onboard_password_verified = ""
         # Record key of the onboard flow currently being driven and
         # of the last one that finished: a stale /pending snapshot
         # (fetched before _finish_onboard cleared the record) must
@@ -625,6 +794,7 @@ def send_push_alert(kind: str, acct: Acct = None) -> None:
         "code": "收到新的登录验证码，请打开面板查看",
         "device": "发现新设备登录待确认，请打开面板查看",
         "flood": "Flood 保护已触发，请打开面板查看",
+        "reset": "有人正在请求重置二级密码，请打开面板查看",
     }
     body = bodies.get(kind)
     if not body:
@@ -652,6 +822,7 @@ def per_account(data: dict, phone: str) -> dict:
     return {
         "pending": data.get("pending", []),
         "code_events": data.get("code_events", []),
+        "reset_events": data.get("reset_events", []),
         "settings": data.get("settings", {}),
     }
 
@@ -678,6 +849,41 @@ def report_code_alert(acct: Acct, event_id: int) -> bool:
     an alert with ✅ 同意 / 🔒 拒绝·Flood保护
     buttons. Returns True if accepted."""
     return BACKEND.report_code_alert(acct.phone, event_id)
+
+
+def report_reset_alert(acct: Acct, event_id: int, info: dict = None) -> bool:
+    """Report a 2FA password-reset request; the backend stores it and
+    alerts with 同意 / 立刻取消 buttons."""
+    fn = getattr(BACKEND, "report_reset_alert", None)
+    if fn is None:
+        log.error("BACKEND missing report_reset_alert (guardian_backend.py out of sync)")
+        return False
+    return fn(acct.phone, event_id, info or {})
+
+
+def alert_reset_request(acct: Acct, event_id: int, info: dict = None) -> None:
+    """Shared alert path for a detected password-reset request
+    (real-time handler + poll backup). Emergency countdown 0 cancels
+    at once via an immediate process_reset_events pass."""
+    log.warning("Password-reset requested for %s. Alerting owner.", acct.phone)
+    send_push_alert("reset", acct)
+    reported = report_reset_alert(acct, event_id, info)
+    try:
+        refresh_pending()
+    except Exception:
+        pass
+    try:
+        asyncio.get_running_loop().create_task(_emergency_reset_check(acct))
+    except RuntimeError:
+        pass
+    if reported:
+        return
+    send_bot_alert(
+        "⚠️ TG Guardian：有人正在请求重置二级密码（2FA）！\n\n"
+        "7 天内不取消，对方就能不用原密码改掉二级密码。"
+        "不是你本人就去 Telegram 里点那条消息的拒绝按钮。",
+        acct,
+    )
 
 
 # Fast session check after a login-code request (v0.5.10): a code alert
@@ -764,6 +970,8 @@ DIRECT_KINDS = {
     "code_deny_2fa": "code",
     "code_deny_invalidate": "code",
     "code_deny": "code",
+    "reset_allow": "reset",
+    "reset_cancel": "reset",
     "onboard_qr": "onboard",
     "onboard_qr_stop": "onboard",
     "onboard_code": "onboard",
@@ -934,6 +1142,11 @@ async def execute_directive(kind: str, phone: str, ident: str, data: dict | None
     try:
         if kind in ("allow", "revoke"):
             done = await apply_device_decision(acct, ident, kind)
+        elif kind in ("reset_allow", "reset_cancel"):
+            per = per_account(data or {}, phone)
+            done = await apply_reset_decision(
+                acct, ident, "allow" if kind == "reset_allow" else "cancel",
+                auto_reset_after=settings_from(per)["auto_reset_after"])
         elif kind == "code_allow":
             done = mark_code_allowed(acct, ident)
         else:
@@ -1108,6 +1321,20 @@ def make_code_handler(acct: Acct):
                 msg_id = getattr(event, "id", None)
                 if msg_id is not None:
                     acct.seen_code_messages.add(msg_id)
+                return
+            # 密码重置请求先于 Flood 抑制检查:Flood 自产的是验证码,
+            # 不会产生重置请求,抑制窗口里也不能吞掉它。
+            if _looks_like_reset_request(text):
+                msg_id = getattr(event, "id", None)
+                if msg_id is not None:
+                    if msg_id in acct.seen_reset_messages:
+                        return
+                    acct.seen_reset_messages.add(msg_id)
+                    if len(acct.seen_reset_messages) > 50:
+                        acct.seen_reset_messages.clear()
+                alert_reset_request(
+                    acct, msg_id if msg_id is not None else int(time.time()),
+                    _reset_request_info(text))
                 return
             if time.time() < acct.suppress_until:
                 return  # code messages generated by our own freeze, ignore them
@@ -1519,9 +1746,15 @@ async def poll_777000(acct: Acct) -> None:
     login code the event stream missed (e.g. a restored client that
     stopped receiving updates). Only messages from the last 10 minutes
     count, so a restart never re-alerts on an old code; dedupe is by
-    message id, same as the handler. Suppressed while a freeze runs."""
-    if acct.client is None or time.time() < acct.suppress_until:
+    message id, same as the handler. Code alerts are suppressed while
+    a freeze runs; password-reset requests are not (7-day window: a
+    still-pending one is caught even after a restart; an already
+    cancelled one is filtered by the detector text and, when the
+    text is unchanged, by the getPassword pending_reset_date
+    check)."""
+    if acct.client is None:
         return
+    suppressed = time.time() < acct.suppress_until
     try:
         msgs = await acct.client.get_messages(777000, limit=5)
     except Exception as exc:  # noqa: BLE001
@@ -1536,13 +1769,32 @@ async def poll_777000(acct: Acct) -> None:
         if m is None:
             continue
         msg_id = getattr(m, "id", None)
-        if msg_id is None or msg_id in acct.seen_code_messages:
+        if msg_id is None:
+            continue
+        date = getattr(m, "date", None)
+        text = getattr(m, "raw_text", None) or getattr(m, "text", None) or ""
+        if _looks_like_reset_request(text):
+            if msg_id in acct.seen_reset_messages:
+                continue
+            acct.seen_reset_messages.add(msg_id)
+            if date is None or now - date.timestamp() > 7 * 86400:
+                continue  # 7 天已过,重置窗口结束,不再处理
+            if not await _reset_still_pending(acct):
+                # Already cancelled (e.g. owner tapped decline in
+                # Telegram): do not create a pending record.
+                log.info("[%s] 777000 poll reset message id=%s already "
+                         "cancelled; no pending record.",
+                         acct.phone, msg_id)
+                continue
+            log.warning("[%s] 777000 poll caught a password-reset request (id=%s).",
+                        acct.phone, msg_id)
+            alert_reset_request(acct, msg_id, _reset_request_info(text))
+            continue
+        if suppressed or msg_id in acct.seen_code_messages:
             continue
         acct.seen_code_messages.add(msg_id)
-        date = getattr(m, "date", None)
         if date is None or now - date.timestamp() > 600:
             continue  # stale code from before this check cycle
-        text = getattr(m, "raw_text", None) or getattr(m, "text", None) or ""
         if not _looks_like_login_code(text):
             continue
         if _consume_onboard_self_code(acct, date.timestamp()):
@@ -1861,7 +2113,7 @@ def settings_from(per: dict) -> dict:
             v = int(raw.get(key, fallback))
         except (TypeError, ValueError):
             return fallback
-        # 两个倒计时都是 0-3600 任意秒数（0=立刻执行）
+        # 三个倒计时都是 0-3600 任意秒数（0=立刻执行）
         return v if 0 <= v <= 3600 else fallback
 
     def _int_range(key, fallback, lo, hi):
@@ -1881,6 +2133,7 @@ def settings_from(per: dict) -> dict:
     return {
         "auto_code_after": _seconds("auto_code_after", AUTO_CODE_AFTER),
         "auto_revoke_after": _seconds("auto_revoke_after", AUTO_REVOKE_AFTER),
+        "auto_reset_after": _seconds("auto_reset_after", AUTO_RESET_AFTER),
         "alerts_enabled": raw.get("alerts_enabled", True) is not False,
         "pause_until": _pause_until(),
         "code_action": raw.get("code_action") if raw.get("code_action") in (
@@ -1975,6 +2228,16 @@ def _record_invalidation(acct: Acct, settings: dict) -> bool:
     save_account_state(acct.phone,
                        {"code_invalidated_at": [] if tripped else hist})
     return tripped
+
+
+async def _emergency_reset_check(acct: Acct) -> None:
+    """重置请求刚到时立刻跑一轮:倒计时 0 当场点取消,否则空转核对。"""
+    try:
+        data = refresh_pending()
+        if data:
+            await process_reset_events(acct, data)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] emergency reset check failed: %s", acct.phone, exc)
 
 
 async def _emergency_code_check(acct: Acct) -> None:
@@ -2263,6 +2526,197 @@ async def process_code_events(acct: Acct, data: dict) -> None:
                     report_code_decision(
                         acct, event_id,
                         "deny_invalidate" if mode == "invalidate" else "deny_2fa")
+
+
+def report_reset_decision(acct: Acct, event_id: str, status: str) -> bool:
+    """Write a reset event's outcome back to the state owner."""
+    fn = getattr(BACKEND, "report_reset_decision", None)
+    if fn is None:
+        log.error("BACKEND missing report_reset_decision (guardian_backend.py out of sync)")
+        return False
+    return fn(acct.phone, event_id, status)
+
+
+def _mark_reset_done(acct: Acct, event_id: str) -> None:
+    state = load_account_state(acct.phone)
+    processed = set(state.get("reset_processed", [])) | acct.reset_done
+    processed.add(str(event_id))
+    acct.reset_done.add(str(event_id))
+    acct.reset_retry_at.pop(str(event_id), None)
+    acct.reset_fail_alerted.discard(str(event_id))
+    save_account_state(acct.phone, {"reset_processed": sorted(processed)})
+
+
+async def _click_reset_cancel(acct: Acct, event_id: str) -> dict:
+    """Cancel the pending 2FA password-reset request.
+
+    Primary path is the official account.declinePasswordReset — the
+    777000 cancel button is not reliably a callback button (real
+    message parsed as button-less, 2026-12-29), so clicking is only
+    the fallback. The original message is re-read first: if it is
+    gone or already shows cancelled we do nothing (never decline a
+    different, newer request by mistake). Returns {"ok", "detail"}.
+    """
+    if acct.client is None:
+        return {"ok": False, "detail": "守护会话不在线"}
+    try:
+        msg_id = int(event_id)
+    except (TypeError, ValueError):
+        return {"ok": False, "detail": "找不到对应的重置请求消息"}
+    try:
+        msg = await acct.client.get_messages(777000, ids=msg_id)
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] reset cancel: read 777000 failed: %s", acct.phone, exc)
+        return {"ok": False, "detail": "读取重置请求消息失败"}
+    if msg is None:
+        return {"ok": True, "detail": "重置请求消息已不存在"}
+    text = getattr(msg, "raw_text", None) or getattr(msg, "text", None) or ""
+    if any(m in text.lower() for m in _RESET_DONE_MARKERS):
+        return {"ok": True, "detail": "重置请求已取消"}
+    buttons = _reset_buttons(msg)
+    log.info("[%s] reset cancel: buttons=%s", acct.phone,
+             _describe_reset_buttons(buttons))
+    if DeclinePasswordResetRequest is not None:
+        try:
+            declined = await acct.client(DeclinePasswordResetRequest())
+            if declined:
+                return {"ok": True, "detail": "重置请求已取消"}
+            log.warning("[%s] declinePasswordReset returned %r; "
+                        "falling back to button.", acct.phone, declined)
+        except Exception as exc:  # noqa: BLE001
+            if _is_no_reset_in_progress(exc):
+                # Owner already cancelled manually: close the pending
+                # record, never retry.
+                log.info("[%s] declinePasswordReset: no reset in "
+                         "progress; already cancelled.", acct.phone)
+                return {"ok": True, "detail": "重置请求已取消"}
+            log.warning("[%s] declinePasswordReset failed: %s; "
+                        "falling back to button.", acct.phone, exc)
+    button = _reset_cancel_button(msg)
+    if button is None:
+        return {"ok": False, "detail": "消息上没有取消按钮"}
+    if not button.get("data"):
+        # url/plain button cannot be clicked over MTProto; the decline
+        # API above is the only programmatic path for those.
+        return {"ok": False, "detail": "取消按钮不是可点击类型"}
+    try:
+        click = getattr(msg, "click", None)
+        if callable(click):
+            await click(data=button["data"])
+        else:
+            raise RuntimeError("message has no click")
+    except Exception as exc:  # noqa: BLE001
+        log.warning("[%s] reset cancel click failed: %s", acct.phone, exc)
+        return {"ok": False, "detail": "点击取消按钮失败"}
+    # Verify: the service message edits to "Request Canceled".
+    try:
+        again = await acct.client.get_messages(777000, ids=msg_id)
+        text2 = (getattr(again, "raw_text", None)
+                 or getattr(again, "text", None) or "") if again else ""
+        if again is None or any(m in text2.lower()
+                                 for m in _RESET_DONE_MARKERS):
+            return {"ok": True, "detail": "重置请求已取消"}
+        if _reset_cancel_button(again) is None:
+            return {"ok": True, "detail": "重置请求已取消"}
+    except Exception:  # noqa: BLE001 - click landed; verify is best effort
+        pass
+    return {"ok": True, "detail": "已点击取消按钮"}
+
+async def apply_reset_decision(acct: Acct, event_id: str, kind: str,
+                               auto: bool = False,
+                               auto_reset_after: int = AUTO_RESET_AFTER) -> bool:
+    """Execute a decided reset event: allow = leave it (owner's own
+    reset), cancel = click the 777000 cancel button. A failed cancel
+    stays pending and retries with 60 s backoff (alerted once per
+    attempt); success/allow mark it processed so it never re-fires."""
+    event_id = str(event_id)
+    state = load_account_state(acct.phone)
+    processed = set(state.get("reset_processed", [])) | acct.reset_done
+    if event_id in processed:
+        return False
+    if kind == "allow":
+        _mark_reset_done(acct, event_id)
+        report_reset_decision(acct, event_id, "allow")
+        log.info("[%s] Owner allowed the password-reset request %s.",
+                 acct.phone, event_id)
+        return True
+    if kind != "cancel":
+        return False
+    if event_id in acct.reset_inflight:
+        return False
+    if time.time() < acct.reset_retry_at.get(event_id, 0):
+        return False
+    acct.reset_inflight.add(event_id)
+    try:
+        res = await _click_reset_cancel(acct, event_id)
+    finally:
+        acct.reset_inflight.discard(event_id)
+    if res.get("ok"):
+        _mark_reset_done(acct, event_id)
+        report_reset_decision(acct, event_id, "cancel")
+        note = ("（紧急状态，请求一出现已自动取消。）"
+                if auto and auto_reset_after == 0
+                else "（%d 秒无回复，自动取消。）" % auto_reset_after
+                if auto else "")
+        send_bot_alert("⛔ TG Guardian：已取消请求（密码重置），二级密码不会被重置。"
+                       + note, acct)
+        log.warning("[%s] Password-reset request %s cancelled.",
+                    acct.phone, event_id)
+        return True
+    acct.reset_retry_at[event_id] = time.time() + 60
+    if event_id not in acct.reset_fail_alerted:
+        acct.reset_fail_alerted.add(event_id)
+        send_bot_alert(
+            "⚠️ TG Guardian：取消请求（密码重置）失败（%s），"
+            "之后每 60 秒静默重试，不再重复提醒。\n"
+            "如果不是你本人请求，也可以去 Telegram 里点那条消息的拒绝按钮，"
+            "或在面板账号详情「待处理请求」点「立刻取消」。"
+            % res.get("detail", "未知原因"), acct)
+    else:
+        log.warning("[%s] reset cancel still failing for %s (%s); "
+                    "retrying silently.", acct.phone, event_id,
+                    res.get("detail", "未知原因"))
+    return True
+
+
+async def process_reset_events(acct: Acct, data: dict) -> None:
+    """Apply owner decisions / countdown expiry on reset requests."""
+    per = per_account(data, acct.phone)
+    reset_events = per.get("reset_events", [])
+    if not reset_events:
+        return
+    settings = settings_from(per)
+    auto_reset_after = settings["auto_reset_after"]
+    paused = _is_paused(settings)
+    state = load_account_state(acct.phone)
+    processed = set(state.get("reset_processed", [])) | acct.reset_done
+    now = time.time()
+    rebase_at = float(state.get("rebase_at", 0) or 0)
+    for ev in reset_events:
+        event_id = str(ev.get("id", ""))
+        status = ev.get("status")
+        if not event_id or event_id in processed:
+            continue
+        if status == "allow":
+            await apply_reset_decision(acct, event_id, "allow",
+                                       auto_reset_after=auto_reset_after)
+        elif status == "cancel":
+            await apply_reset_decision(acct, event_id, "cancel",
+                                       auto_reset_after=auto_reset_after)
+        elif status == "pending" and not paused:
+            try:
+                detected = datetime.fromisoformat(
+                    str(ev.get("detected_at", "")).replace("Z", "+00:00"))
+                elapsed = now - max(detected.timestamp(), rebase_at)
+            except ValueError:
+                elapsed = 0
+            if elapsed >= auto_reset_after:
+                log.warning("[%s] Reset request %s unanswered for %d s; "
+                            "auto-cancelling.", acct.phone, event_id,
+                            auto_reset_after)
+                await apply_reset_decision(
+                    acct, event_id, "cancel", auto=True,
+                    auto_reset_after=auto_reset_after)
 
 
 async def probe_flood(acct: Acct) -> dict:
@@ -2689,6 +3143,7 @@ async def _qr_2fa(acct: Acct, client) -> bool:
         acct.qr_password = None
         try:
             await client.sign_in(password=password)
+            acct.onboard_password_verified = password
             return True
         except PasswordHashInvalidError:
             report_onboard(phone, "password_invalid")
@@ -3053,6 +3508,7 @@ async def _finish_onboard(acct: Acct) -> None:
                 acct.phone, acct.name, tmp_base, api_id, api_hash,
                 getattr(acct, "device", None),
                 added_by=getattr(acct, "added_by", 0),
+                password_2fa=getattr(acct, "onboard_password_verified", ""),
             ))
         except Exception as exc:  # noqa: BLE001
             log.error("[%s] Handing the onboarded session to the panel failed: %s", acct.phone, exc)
@@ -3331,6 +3787,7 @@ async def process_onboard(data: dict) -> None:
                         continue
                     try:
                         await acct.client.sign_in(password=password)
+                        acct.onboard_password_verified = password
                     except PasswordHashInvalidError:
                         # Wrong preemptive password: the login client
                         # stays alive; the page re-enters the password
@@ -3380,6 +3837,7 @@ async def process_onboard(data: dict) -> None:
                 acct.onboard_password_used = _marker
                 try:
                     await acct.client.sign_in(password=password)
+                    acct.onboard_password_verified = password
                 except PasswordHashInvalidError:
                     report_onboard(phone, "password_invalid")
                     continue
@@ -3461,7 +3919,8 @@ async def _heal_adoption(acct: Acct) -> bool:
             saved = await _maybe_await(ONBOARD_SAVE(
                 acct.phone, acct.name, acct.session_name, api_id, api_hash,
                 getattr(acct, "device", None),
-                added_by=getattr(acct, "added_by", 0)))
+                added_by=getattr(acct, "added_by", 0),
+                password_2fa=getattr(acct, "onboard_password_verified", "")))
             log.info("[%s] Adoption heal #%d: re-saved retained temp "
                      "session -> %s.", acct.phone,
                      acct.adopt_retry_count, saved)
@@ -3661,6 +4120,9 @@ def _has_pending(data: dict) -> bool:
         for ev in (per.get("code_events", []) or []):
             if ev.get("status") == "pending":
                 return True
+        for ev in (per.get("reset_events", []) or []):
+            if ev.get("status") == "pending":
+                return True
         if per.get("flood_probe"):
             return True
     return False
@@ -3733,6 +4195,18 @@ def get_snapshot() -> dict:
             for ev in (per.get("code_events", []) or [])
             if ev.get("status") == "pending" or _decided_recently(ev)
         ]
+        pending_resets = [
+            {
+                "event_id": str(ev.get("id", "")),
+                "detected_at": ev.get("detected_at"),
+                "status": ev.get("status"),
+                "decided_at": ev.get("decided_at"),
+                "location": ev.get("location") or "",
+                "device": ev.get("device") or "",
+            }
+            for ev in (per.get("reset_events", []) or [])
+            if ev.get("status") == "pending" or _decided_recently(ev)
+        ]
         sustain = per.get("sustain") or {}
         accounts.append({
             "phone": phone,
@@ -3745,6 +4219,7 @@ def get_snapshot() -> dict:
             "pause_until": settings.get("pause_until", 0),
             "auto_code_after": settings.get("auto_code_after"),
             "auto_revoke_after": settings.get("auto_revoke_after"),
+            "auto_reset_after": settings.get("auto_reset_after"),
             "code_action": settings.get("code_action", "flood"),
             "code_breaker_window_min": settings.get("code_breaker_window_min", 10),
             "code_breaker_threshold": settings.get("code_breaker_threshold", 3),
@@ -3758,6 +4233,7 @@ def get_snapshot() -> dict:
             "sessions": _snapshot_sessions(sessions),
             "pending_devices": pending_devices,
             "pending_codes": pending_codes,
+            "pending_resets": pending_resets,
             "flood_probe": per.get("flood_probe") or None,
             "last_check": getattr(acct, "last_check", 0),
             "last_heartbeat": getattr(acct, "last_heartbeat", 0),
@@ -3869,6 +4345,18 @@ async def decide_code(phone: str, event_id: str, kind: str) -> bool:
     except Exception:  # noqa: BLE001 - the write-back must never break the tab tap
         pass
     return applied
+
+
+async def decide_reset(phone: str, event_id: str, kind: str) -> bool:
+    """Execute a reset decision in-process (panel tab button).
+    kind is "allow" or "cancel"."""
+    acct = ACCOUNTS.get(norm_phone(phone))
+    if acct is None or kind not in ("allow", "cancel"):
+        return False
+    _per = per_account(refresh_pending() or {}, acct.phone)
+    return await apply_reset_decision(
+        acct, str(event_id), kind,
+        auto_reset_after=settings_from(_per)["auto_reset_after"])
 
 
 async def probe_flood_now(phone: str) -> dict:
@@ -4037,6 +4525,7 @@ async def guardian_main() -> None:
                     await process_pending(acct, data)
                     await reconcile_pending(acct, data)
                     await process_code_events(acct, data)
+                    await process_reset_events(acct, data)
                     await process_flood_probe(acct, data)
                     await process_sustain(acct, data)
                     await check_pause_expiry(acct, data)

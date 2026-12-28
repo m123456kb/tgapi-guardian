@@ -572,7 +572,7 @@ class BotTestCase(unittest.IsolatedAsyncioTestCase):
         seed_pending(state, A, [{"hash": "h1", "device": "iPhone", "platform": "iOS", "app": "TG",
                                  "ip": "?", "country": "?", "region": "", "created": "?",
                                  "detected_at": "2026-12-07T10:00:00Z", "status": "pending"}])
-        new = "447406677663"
+        new = "447700900777"
         await b.handle_update(msg_update(f"/change_phone {A} {new}"))
         self.assertIn("已把账号", api.last_sent()["text"])
         self.assertEqual(state.get_json("accounts"), [{"phone": new, "name": "主号"}])
@@ -800,14 +800,14 @@ class MiniAppTestCase(unittest.IsolatedAsyncioTestCase):
         status, body = await b.handle_miniapp_api(
             "/api/start", {"phone": A, "name": ""}, {"X-Session": sess})
         self.assertTrue(body["ok"])  # 已添加也放行重新登录
-        for bad in ("26665abc000", "+44 12", "0044-ABC-677663", "123"):
+        for bad in ("26665abc000", "+44 12", "0044-ABC-900777", "123"):
             status, body = await b.handle_miniapp_api(
                 "/api/start", {"phone": bad, "name": ""}, {"X-Session": sess})
             self.assertEqual(body["error"], "invalid_phone", bad)
         # flexible forms normalize to digits-only
         for form, want in (("+266 65 000 000", "26665000000"),
                            ("(+1) 587-373-7393", "15873737393"),
-                           ("0044 7406 677663", "447406677663")):
+                           ("0044 7700 900777", "447700900777")):
             status, body = await b.handle_miniapp_api(
                 "/api/start", {"phone": form, "name": ""}, {"X-Session": sess})
             self.assertTrue(body["ok"], (form, body))
@@ -1077,8 +1077,6 @@ class RealLocalStateTestCase(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Flood保护已恢复", state.get(f"acct:{A}:alerts"))
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ExtraCoverageTestCase(unittest.IsolatedAsyncioTestCase):
@@ -1337,3 +1335,25 @@ class MiniappInternalFixTests(unittest.IsolatedAsyncioTestCase):
                 {"X-Session": body["session"]})
         self.assertEqual(status, 500)
         self.assertIn("扫码", body["detail"])
+
+class ResetDecisionTests(unittest.IsolatedAsyncioTestCase):
+    async def test_reset_cancel_callback(self):
+        b, state, api, wakes = make_bot()
+        seed_accounts(state, [{"phone": A, "name": ""}])
+        state.set_json(f"acct:{A}:reset_index", ["55"])
+        state.set_json(f"acct:{A}:reset:55",
+                       {"id": "55", "status": "pending",
+                        "detected_at": "2026-12-29T00:00:00.000Z"})
+        await b.handle_update(cb_update(f"reset_cancel:{A}:55"))
+        rec = state.get_json(f"acct:{A}:reset:55")
+        self.assertEqual(rec["status"], "cancel")
+        self.assertTrue(any(w.startswith("reset_cancel:") for w in wakes),
+                        wakes)
+
+    async def test_help_usage_mention_reset_countdown(self):
+        self.assertIn("请求取消倒计时", botmod.HELP_TEXT)
+        self.assertIn("请求取消倒计时", botmod.USAGE_TEXT)
+
+
+if __name__ == "__main__":
+    unittest.main()

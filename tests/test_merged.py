@@ -202,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.11", G.VERSION == "v0.7.11", G.VERSION)
+check("VERSION is v0.7.12", G.VERSION == "v0.7.12", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -1653,7 +1653,8 @@ def test_tab_and_panel():
         "if match:",
         "update_meta(",
         "account_id,",
-        # Open-source desensitize: SERVER_PORT reads PORT env.
+        # v0.7.12 open-source: SERVER_PORT from PORT env; orphan-session
+        # recovery is private-only, its provider lines removed.
         "SERVER_PORT = 8000",
         "return account_id",
         "if account_id in clients:",
@@ -1689,8 +1690,11 @@ def test_tab_and_panel():
     # 前置清理+收养自愈 round (preclean hook/provider 日志/WAL 复制) ~80 lines.
     # preclean 死锁 round (ensure split/超时/日志) ~30 lines.
     # onboard 自身告警 round (panel login window hooks) ~2 lines.
+    # 密码重置自动取消 round （待处理请求区块/决策端点/徽章/状态） ~110 lines.
+    # 2FA 仅保存到面板 round (save_only 按钮/分支/文案) ~20 lines.
+    # MiniApp 自维护导航栈+morph / PWA 保存零闪烁 round ~45 lines.
     check("panel regression: additions stay bounded (integration only)",
-          len(added) < 4150, len(added))
+          len(added) < 4350, len(added))
 
 
 # --------------------------------------- trusted sessions: official-app style
@@ -2655,19 +2659,35 @@ def test_miniapp_panel():
               and "requestFullscreen" in PANEL.TG_MINIAPP_SCRIPT
               and "disableVerticalSwipes" in PANEL.TG_MINIAPP_SCRIPT
               and "BackButton" in PANEL.TG_MINIAPP_SCRIPT
-              and "location.replace(p)" in PANEL.TG_MINIAPP_SCRIPT
+              and "tg.BackButton.onClick(tgBack)" in PANEL.TG_MINIAPP_SCRIPT
               and 'sessionStorage.getItem("tgMini")' in PANEL.TG_MINIAPP_SCRIPT
               and "isFullscreen" in PANEL.TG_MINIAPP_SCRIPT)
-        check("panel script: Mini App SPA nav (fetch+swap, replaceState, BackButton only, no swipe-back)",
+        check("panel script: Mini App SPA nav stack (push on click, popstate back, save replace)",
               "function tgNav" in PANEL.TG_MINIAPP_SCRIPT
               and "history.replaceState" in PANEL.TG_MINIAPP_SCRIPT
-              and "history.pushState" not in PANEL.TG_MINIAPP_SCRIPT
-              and 'addEventListener("popstate"' not in PANEL.TG_MINIAPP_SCRIPT
-              and "tgNav(u.href)" in PANEL.TG_MINIAPP_SCRIPT
+              and "tgNavStack" in PANEL.TG_MINIAPP_SCRIPT and "function tgStack()" in PANEL.TG_MINIAPP_SCRIPT
+              and 'addEventListener("popstate"' in PANEL.TG_MINIAPP_SCRIPT
+              and 'tgNav(u.href,0,"push")' in PANEL.TG_MINIAPP_SCRIPT
+              and "function tgBack()" in PANEL.TG_MINIAPP_SCRIPT
+              and "tgSentinel" in PANEL.TG_MINIAPP_SCRIPT and "function tgMorph" in PANEL.TG_MINIAPP_SCRIPT
               and "DOMParser" in PANEL.TG_MINIAPP_SCRIPT
               and "__tgMiniGen" in PANEL.TG_MINIAPP_SCRIPT)
-        check("panel script: Mini App BackButton computes parent at click time (SPA-safe)",
-              "var p=parentUrl();if(p)location.replace(p)" in PANEL.TG_MINIAPP_SCRIPT)
+        check("panel script: all admin forms stay in place in Mini App (fetch+swap, keep scroll, downloads native, multipart kept)",
+              'act.indexOf("/admin/")!==0' in PANEL.TG_MINIAPP_SCRIPT
+              and 'act.indexOf("/admin/download_keys")===0' in PANEL.TG_MINIAPP_SCRIPT
+              and 'act.indexOf("/admin/download_sessions_zip")===0' in PANEL.TG_MINIAPP_SCRIPT
+              and 'getAttribute("formaction")' in PANEL.TG_MINIAPP_SCRIPT
+              and "body:mp?fd:new URLSearchParams(fd)" in PANEL.TG_MINIAPP_SCRIPT
+              and "tgSwap(html,target,y)" in PANEL.TG_MINIAPP_SCRIPT
+              and "tgMorph(cm,nm)" in PANEL.TG_MINIAPP_SCRIPT
+              and "typeof keepY" in PANEL.TG_MINIAPP_SCRIPT)
+        check("panel: dark background before CSS (no white flash)",
+              'name="color-scheme" content="light dark"' in PANEL.ADMIN_TEMPLATE
+              and "@media(prefers-color-scheme:dark){html{background:#0b0d12}}" in PANEL.ADMIN_TEMPLATE
+              and '"#f5f6fc"' not in PANEL.NAV_BACK_SCRIPT)
+        check("panel script: Mini App BackButton pops nav stack (detail->list->dashboard)",
+              "tg.BackButton.onClick(tgBack)" in PANEL.TG_MINIAPP_SCRIPT
+              and "location.replace(p)" not in PANEL.TG_MINIAPP_SCRIPT)
         check("panel script: Mini App reads Telegram insets and sets an explicit safe-area padding",
               "function tgApplySafeArea" in PANEL.TG_MINIAPP_SCRIPT
               and "contentSafeAreaInset" in PANEL.TG_MINIAPP_SCRIPT
@@ -3172,7 +3192,7 @@ def test_guard_detail_pending_live_and_scroll():
         check("nav: forms go via fetch then shaping, no duplicate history entry",
               'fetch(u.href' in _nav
               and 'r.redirected' in _nav
-              and 'go(new URL(r.url))' in _nav
+              and 'morphSwap(h,target,y)' in _nav and 'document.write' not in _nav
               and 'window.submitAdminForm' in _nav
               and 'submitAdminForm(form)' in scripts, _nav[:200])
         check("nav: bulk-tag form uses submitAdminForm, not form.submit()",
@@ -3186,7 +3206,7 @@ def test_guard_detail_pending_live_and_scroll():
               and 'pend(true);' in _nav
               and 'if(e.persisted)pend(false)' in _nav
               and 'body{display:none}' in _nav
-              and 'var BG="#f5f6fc"' in _nav
+              and 'prefers-color-scheme: dark' in _nav and '"#0b0d12"' in _nav
               and 'document.createElement("style")' in _nav, _nav[:200])
         check("nav: landing on the target itself shows it directly, no hide/replace",
               'if(p.u===location.href){if(!fresh)location.reload();return;}' in _nav, _nav[:200])
@@ -3297,8 +3317,8 @@ def test_cf_saving_throttles_removed():
     heartbeat hourly -> every 5 min, main-loop idle poll 120 s -> 30 s,
     session check 5 min -> 1 min (user asked to change it too; a
     GetAuthorizations read every minute is far below Telegram limits)."""
-    check("cf: heartbeat is every 5 min, not hourly",
-          G.HEARTBEAT_INTERVAL == 300, G.HEARTBEAT_INTERVAL)
+    check("cf: heartbeat is every 1 min (owner 2026-12-29)",
+          G.HEARTBEAT_INTERVAL == 60, G.HEARTBEAT_INTERVAL)
     check("cf: main loop idle poll is 5 s for fast button response",
           G.POLL_INTERVAL == 5, G.POLL_INTERVAL)
     check("cf: session check is 1 min now (user asked to change it too)",
@@ -4282,6 +4302,27 @@ def test_authz_scope():
         check("authz: re-login preserves original added_by",
               aid2 == aid and PANEL.load_meta(aid).get("added_by") == OWN)
 
+        # onboard 2FA: filled value saved to meta; empty preserves it
+        with open(tmp_base + ".session", "wb") as fh:
+            fh.write(b"FAKE-SESSION")
+        asyncio.run(PANEL.guardian_onboard_save(
+            "8613800138999", "新号", tmp_base, 1, "x", None,
+            added_by=OWN, password_2fa="fake-2fa-value"))
+        check("onboard 2fa: filled value saved to meta",
+              PANEL.load_meta(aid).get("password_2fa") == "fake-2fa-value")
+        with open(tmp_base + ".session", "wb") as fh:
+            fh.write(b"FAKE-SESSION")
+        asyncio.run(PANEL.guardian_onboard_save(
+            "8613800138999", "新号", tmp_base, 1, "x", None,
+            added_by=OWN))
+        check("onboard 2fa: empty preserves saved value",
+              PANEL.load_meta(aid).get("password_2fa") == "fake-2fa-value")
+        _gsrc = open(os.path.join(os.path.dirname(PANEL.__file__),
+                                  "guardian.py"), encoding="utf-8").read()
+        check("onboard 2fa: verified password handed to ONBOARD_SAVE",
+              _gsrc.count("onboard_password_verified") >= 6
+              and "password_2fa=getattr(acct" in _gsrc)
+
         # push subscriptions filtered by subscriber scope
         import push as PUSH
         PUSH.SESSIONS_DIR = panel_tmp
@@ -4760,8 +4801,9 @@ def test_deploy_ease():
           icon == PANEL.ICON_PNG_BYTES and icon[:8] == b"\x89PNG\r\n\x1a\n"
           and len(icon) == 110459, len(icon))
     main_src = open(os.path.join(MERGED_DIR, "main.py"), encoding="utf-8").read()
+    # Bound bumped 7150 -> 7300 for the 密码重置自动取消 round.
     check("icon: no inline base64 blob left",
-          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 7150)
+          "ICON_PNG_B64" not in main_src and len(main_src.splitlines()) < 7300)
     # compose + dockerfile + env example
     compose = open(os.path.join(MERGED_DIR, "docker-compose.yml"),
                    encoding="utf-8").read()
@@ -4808,9 +4850,10 @@ test_no_main_label()
 
 def test_form_200_page_not_swallowed():
     src = open(os.path.join(MERGED_DIR, "main.py"), encoding="utf-8").read()
-    check("form: 200 page displayed not swallowed",
-          "document.write(h)" in src
-          and 'if(!r.ok){busy=false;alert("Request failed ("+r.status+")");return;}' in src
+    check("form: 200 page displayed not swallowed (morph, no document.write flash)",
+          "morphSwap(h,target,y)" in src
+          and "document.write" not in src
+          and 'if(!r.ok&&!r.redirected){busy=false;alert("Request failed ("+r.status+")");return;}' in src
           and 'if(!r.redirected){alert("Request failed' not in src)
 
 test_form_200_page_not_swallowed()
@@ -5518,6 +5561,370 @@ async def test_onboard_self_alerts():
 
 
 asyncio.run(test_onboard_self_alerts())
+
+
+# --------------------------------------- 2FA password-reset auto-cancel
+async def test_reset_cancel():
+    import time as _time
+    from datetime import datetime, timedelta, timezone
+    P = "447700900099"
+    reset_text = ("IMPORTANT. Request to reset password.\n\n"
+                  "Dear X, we received a request to reset your Telegram "
+                  "password. You have 7 days to cancel.\n"
+                  "Location: Tokyo, Japan\n"
+                  "Device: Telegram iOS, iPhone 13 Pro")
+    check("reset: detector matches service message",
+          G._looks_like_reset_request(reset_text) is True)
+    check("reset: cancelled message no longer matches",
+          G._looks_like_reset_request(
+              reset_text + "\n❌ Request Canceled") is False)
+    check("reset: code message does not match",
+          G._looks_like_reset_request("Login code: 12345") is False)
+    info = G._reset_request_info(reset_text)
+    check("reset: location/device parsed",
+          info == {"location": "Tokyo, Japan",
+                   "device": "Telegram iOS, iPhone 13 Pro"}, info)
+    btn = types.SimpleNamespace(text="❌ Cancel request", data=b"cancel1")
+    msg = types.SimpleNamespace(buttons=[[btn]])
+    found = G._reset_cancel_button(msg)
+    check("reset: cancel button found",
+          found is not None and found["data"] == b"cancel1", found)
+    check("reset: no button -> None",
+          G._reset_cancel_button(types.SimpleNamespace(buttons=[])) is None)
+    # url-type button (no callback data) still counts as the cancel button.
+    url_btn = types.SimpleNamespace(text="Cancel Reset Request",
+                                    url="https://example.invalid/x?tok=1")
+    found = G._reset_cancel_button(types.SimpleNamespace(buttons=[[url_btn]]))
+    check("reset: url button found",
+          found is not None and found["url"] and not found["data"], found)
+    # Raw reply_markup rows when msg.buttons wrapper is empty/missing.
+    raw_btn = types.SimpleNamespace(text="Decline", data=b"raw1")
+    raw_msg = types.SimpleNamespace(
+        buttons=None,
+        reply_markup=types.SimpleNamespace(rows=[
+            types.SimpleNamespace(buttons=[raw_btn])]))
+    found = G._reset_cancel_button(raw_msg)
+    check("reset: raw reply_markup button found",
+          found is not None and found["data"] == b"raw1", found)
+    # Newer TL schema: payload nested under button.type.
+    nested = types.SimpleNamespace(
+        text="Cancel",
+        type=types.SimpleNamespace(data=b"nested1"))
+    found = G._reset_cancel_button(types.SimpleNamespace(buttons=[[nested]]))
+    check("reset: nested type.data button found",
+          found is not None and found["data"] == b"nested1", found)
+    # Structure description logs text/kind/payload-kind, never data/url.
+    desc = G._describe_reset_buttons(G._reset_buttons(
+        types.SimpleNamespace(buttons=[[url_btn, btn]])))
+    check("reset: button describe hides data/url",
+          "Cancel Reset Request" in desc and "url" in desc
+          and "example.invalid" not in desc and "cancel1" not in desc, desc)
+
+    # Handler: reset alerts even inside the flood-suppress window.
+    acct = G.Acct(P)
+    acct.suppress_until = _time.time() + 600
+    alerts = []
+    real_alert = G.alert_reset_request
+    G.alert_reset_request = lambda a, eid, info=None: alerts.append(eid)
+    try:
+        handler = G.make_code_handler(acct)
+        now = datetime.now(timezone.utc)
+        await handler(types.SimpleNamespace(id=71, date=now,
+                                            raw_text=reset_text))
+        await handler(types.SimpleNamespace(id=71, date=now,
+                                            raw_text=reset_text))
+        check("reset: handler alerts once, deduped", alerts == [71], alerts)
+    finally:
+        G.alert_reset_request = real_alert
+
+    # Click cancel: fake message whose click edits it to cancelled.
+    clicked = []
+
+    class _Msg:
+        def __init__(self):
+            self.raw_text = reset_text
+            self.buttons = [[btn]]
+
+        async def click(self, data=None):
+            clicked.append(data)
+            self.raw_text = reset_text + "\n❌ Request Canceled"
+            self.buttons = []
+
+    fake_msg = _Msg()
+
+    class C(FakeGuardClient):
+        async def get_messages(self, entity, ids=None, limit=5):
+            return fake_msg
+
+    acct2 = G.Acct(P)
+    acct2.client = C(P)
+    acct2.authorized = True
+    sent = []
+    real_send, real_report = G.send_bot_alert, G.report_reset_decision
+    real_decline = G.DeclinePasswordResetRequest
+    G.DeclinePasswordResetRequest = None  # exercise the button fallback
+    G.send_bot_alert = lambda text, a=None: sent.append(text)
+    G.report_reset_decision = lambda a, eid, st: True
+    try:
+        ok = await G.apply_reset_decision(acct2, "71", "cancel",
+                                          auto=True, auto_reset_after=0)
+        check("reset: emergency cancel clicks button",
+              ok is True and clicked == [b"cancel1"], clicked)
+        check("reset: emergency alert wording",
+              any("紧急状态" in t for t in sent), sent)
+        again = await G.apply_reset_decision(acct2, "71", "cancel")
+        check("reset: processed event never re-fires", again is False)
+
+        # Countdown: pending + not yet due = wait; due = auto-cancel.
+        acct3 = G.Acct(P)
+        acct3.client = C(P)
+        acct3.authorized = True
+        fake_msg.raw_text = reset_text
+        fake_msg.buttons = [[btn]]
+        detected = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        data = {"per_account": {P: {
+            "reset_events": [{"id": "72", "status": "pending",
+                              "detected_at": detected}],
+            "settings": {"auto_reset_after": 3600, "pause_until": 0}}}}
+        await G.process_reset_events(acct3, data)
+        check("reset: countdown not due, no click",
+              clicked == [b"cancel1"], clicked)
+        data["per_account"][P]["settings"]["auto_reset_after"] = 0
+        await G.process_reset_events(acct3, data)
+        check("reset: countdown 0 auto-cancels",
+              clicked == [b"cancel1", b"cancel1"], clicked)
+        # Paused: never auto-cancel.
+        acct4 = G.Acct(P)
+        acct4.client = C(P)
+        data["per_account"][P]["reset_events"] = [
+            {"id": "73", "status": "pending", "detected_at": detected}]
+        data["per_account"][P]["settings"] = {
+            "auto_reset_after": 0, "pause_until": -1}
+        await G.process_reset_events(acct4, data)
+        check("reset: paused does not auto-cancel",
+              clicked == [b"cancel1", b"cancel1"], clicked)
+        # Allow: marks done, no click.
+        ok = await G.apply_reset_decision(acct4, "73", "allow")
+        check("reset: allow leaves request alone",
+              ok is True and clicked == [b"cancel1", b"cancel1"], clicked)
+    finally:
+        G.send_bot_alert, G.report_reset_decision = real_send, real_report
+        G.DeclinePasswordResetRequest = real_decline
+
+    # Decline API is the primary path: no button needed at all.
+    class _DeclineReq:
+        pass
+
+    class C2(FakeGuardClient):
+        async def get_messages(self, entity, ids=None, limit=5):
+            return types.SimpleNamespace(raw_text=reset_text, buttons=[])
+
+        async def __call__(self, request):
+            self.calls.append(request)
+            return True
+
+    acct5 = G.Acct(P)
+    acct5.client = C2(P)
+    sent2 = []
+    G.send_bot_alert = lambda text, a=None: sent2.append(text)
+    G.report_reset_decision = lambda a, eid, st: True
+    G.DeclinePasswordResetRequest = _DeclineReq
+    try:
+        ok = await G.apply_reset_decision(acct5, "74", "cancel",
+                                          auto=True, auto_reset_after=0)
+        check("reset: decline API cancels without button",
+              ok is True and len(acct5.client.calls) == 1
+              and isinstance(acct5.client.calls[0], _DeclineReq),
+              acct5.client.calls)
+        # Failure alerts once per request; retries stay silent.
+        class C3(FakeGuardClient):
+            async def get_messages(self, entity, ids=None, limit=5):
+                return types.SimpleNamespace(raw_text=reset_text,
+                                             buttons=[])
+
+            async def __call__(self, request):
+                raise RuntimeError("decline blocked")
+
+        acct6 = G.Acct(P)
+        acct6.client = C3(P)
+        sent2.clear()
+        await G.apply_reset_decision(acct6, "75", "cancel",
+                                     auto=True, auto_reset_after=0)
+        acct6.reset_retry_at["75"] = 0  # retry due
+        await G.apply_reset_decision(acct6, "75", "cancel",
+                                     auto=True, auto_reset_after=0)
+        acct6.reset_retry_at["75"] = 0
+        await G.apply_reset_decision(acct6, "75", "cancel",
+                                     auto=True, auto_reset_after=0)
+        fails = [t for t in sent2 if "失败" in t]
+        check("reset: failure alerted once, retries silent",
+              len(fails) == 1, sent2)
+    finally:
+        G.send_bot_alert, G.report_reset_decision = real_send, real_report
+        G.DeclinePasswordResetRequest = real_decline
+
+    # Manual cancel first: decline says no reset in progress -> the
+    # pending record closes at once, no button fallback, no retry,
+    # no failure alert.
+    class C4(FakeGuardClient):
+        async def get_messages(self, entity, ids=None, limit=5):
+            return types.SimpleNamespace(raw_text=reset_text, buttons=[])
+
+        async def __call__(self, request):
+            raise RuntimeError(
+                "No password reset is in progress "
+                "(caused by DeclinePasswordResetRequest)")
+
+    acct7 = G.Acct(P)
+    acct7.client = C4(P)
+    sent3 = []
+    G.send_bot_alert = lambda text, a=None: sent3.append(text)
+    G.report_reset_decision = lambda a, eid, st: True
+    G.DeclinePasswordResetRequest = _DeclineReq
+    try:
+        ok = await G.apply_reset_decision(acct7, "76", "cancel",
+                                         auto=True, auto_reset_after=300)
+        check("reset: no-reset-in-progress closes pending",
+              ok is True and "76" in acct7.reset_done
+              and "76" not in acct7.reset_retry_at, sent3)
+        check("reset: manual-cancel close sends no failure alert",
+              not any("失败" in t for t in sent3), sent3)
+        again = await G.apply_reset_decision(acct7, "76", "cancel")
+        check("reset: closed record never retries", again is False)
+
+        # Poll: an already-cancelled message (text unchanged) must
+        # not create a pending record; a still-pending one must.
+        poll_alerts = []
+        real_alert2 = G.alert_reset_request
+        G.alert_reset_request = lambda a, eid, info=None: \
+            poll_alerts.append(eid)
+
+        class C5(FakeGuardClient):
+            pending_date = None
+
+            async def get_messages(self, entity, ids=None, limit=5):
+                return [types.SimpleNamespace(
+                    id=91, raw_text=reset_text,
+                    date=datetime.now(timezone.utc))]
+
+            async def __call__(self, request):
+                return types.SimpleNamespace(
+                    pending_reset_date=self.pending_date)
+
+        try:
+            acct8 = G.Acct(P)
+            acct8.client = C5(P)
+            await G.poll_777000(acct8)
+            check("reset: poll skips already-cancelled message",
+                  poll_alerts == [], poll_alerts)
+            acct9 = G.Acct(P)
+            acct9.client = C5(P)
+            acct9.client.pending_date = 1893456000
+            await G.poll_777000(acct9)
+            check("reset: poll still catches pending request",
+                  poll_alerts == [91], poll_alerts)
+        finally:
+            G.alert_reset_request = real_alert2
+    finally:
+        G.send_bot_alert, G.report_reset_decision = real_send, real_report
+        G.DeclinePasswordResetRequest = real_decline
+
+    # Backend: store + alert buttons; emergency has no buttons.
+    be, state, api = _temp_backend()
+    import guardian_state as gs
+    be.register_account(P, "")
+    check("reset: backend stores + alerts",
+          be.report_reset_alert(P, 81, info) is True
+          and gs.get_reset_events(state, P)[0]["status"] == "pending")
+    await asyncio.sleep(0.05)  # alert send is scheduled on the loop
+    kb = [p.get("reply_markup") for m, p in api.calls
+          if m == "sendMessage" and isinstance(p, dict)]
+    check("reset: alert carries allow/cancel buttons",
+          any(k and "reset_cancel:" in str(k) for k in kb), kb)
+    gs.apply_settings_update(state, P, {"auto_reset_after": 0})
+    be.report_reset_alert(P, 82, info)
+    await asyncio.sleep(0.05)
+    kb2 = [p.get("reply_markup") for m, p in api.calls
+           if m == "sendMessage" and isinstance(p, dict)][-1]
+    check("reset: emergency alert has no buttons", kb2 is None, kb2)
+    check("reset: decision write-back flips record",
+          be.report_reset_decision(P, 81, "cancel") is True
+          and gs.get_reset_events(state, P)[0]["status"] == "cancel")
+    check("reset: settings round-trip 0-3600",
+          gs.get_settings(state, P)["auto_reset_after"] == 0)
+
+    # Panel detail: 待处理请求 between 待处理新设备 and 待处理验证码.
+    import main as PANEL
+    acct5 = G.Acct(P)
+    acct5.client = FakeGuardClient(P)
+    acct5.authorized = True
+    G.ACCOUNTS[P] = acct5
+    real_be = G.BACKEND
+    G.BACKEND = be
+    G.LAST_PENDING = {"accounts": [{"phone": P, "name": ""}], "onboard": [],
+                      "per_account": {P: {
+                          "pending": [], "code_events": [],
+                          "reset_events": [{"id": "83", "status": "pending",
+                                            "detected_at": detected,
+                                            "location": "Tokyo, Japan",
+                                            "device": "Telegram iOS"}],
+                          "settings": {"pause_until": 0,
+                                       "auto_code_after": 0,
+                                       "auto_revoke_after": 0,
+                                       "auto_reset_after": 0},
+                          "sustain": None, "flood_probe": None}},
+                      "removed": []}
+    try:
+        html = PANEL.guard_page_html(account=P)
+        i_dev = html.find("待处理新设备")
+        i_req = html.find("待处理请求")
+        i_code = html.find("待处理验证码")
+        check("reset: panel section order dev<请求<code",
+              -1 < i_dev < i_req < i_code, (i_dev, i_req, i_code))
+        check("reset: panel shows countdown form + cancel button",
+              'data-time-field="auto_reset_after"' in html
+              and "立刻取消" in html and "Tokyo, Japan" in html)
+        check("reset: emergency line covers reset",
+              "请求一出现立刻自动取消" in html)
+    finally:
+        G.ACCOUNTS.pop(P, None)
+        G.LAST_PENDING = {}
+        G.BACKEND = real_be
+
+
+asyncio.run(test_reset_cancel())
+
+
+
+# --------------------------------------- 2FA save-only (panel meta, no edit_2fa)
+def test_twofa_save_only():
+    import main as PANEL
+    tmp = tempfile.mkdtemp(prefix="twofa-save-only-")
+    real_sessions = PANEL.SESSIONS_DIR
+    real_ensure = PANEL.ensure_client
+    PANEL.SESSIONS_DIR = tmp
+    async def _boom(account_id):
+        raise AssertionError("save_only must not touch the Telegram client")
+    PANEL.ensure_client = _boom
+    try:
+        PANEL.save_meta("acc-save-only", {"phone": "447700904777", "password_2fa": ""})
+        open(os.path.join(tmp, "acc-save-only.session"), "wb").close()
+        body, _h = _drive_get("/admin/twofa_edit")
+        check("twofa save-only: page has the button",
+              "仅保存到面板".encode() in body and b'value="save_only"' in body)
+        out = _drive_post("/admin/save_twofa",
+                          {"new__acc-save-only": "known-current-pwd", "mode": "save_only"})
+        check("twofa save-only: meta updated",
+              PANEL.load_meta("acc-save-only")["password_2fa"] == "known-current-pwd")
+        check("twofa save-only: result says panel-only, TG unchanged",
+              "已仅保存到面板（未修改 Telegram 密码）" in out.get("body", ""), out)
+    finally:
+        PANEL.SESSIONS_DIR = real_sessions
+        PANEL.ensure_client = real_ensure
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+test_twofa_save_only()
 
 
 print("\ntest_merged: %d passed, %d failed" % (passed, failed))

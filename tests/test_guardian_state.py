@@ -23,7 +23,7 @@ sys.path.insert(0, REPO_DIR)
 
 import guardian_state as gs
 
-PHONE = "447406677663"
+PHONE = "447700900777"
 PHONE2 = "26665000000"
 
 
@@ -514,6 +514,29 @@ class TestCodeSchemeSettings(unittest.TestCase):
                     {"code_sync": "yes"}):
             with self.assertRaises(ValueError):
                 gs.apply_settings_update(s, PHONE, bad)
+
+
+class TestResetEvents(unittest.TestCase):
+    def test_reset_settings_and_events(self):
+        s = fresh_state(self)
+        self.assertEqual(gs.get_settings(s, PHONE)["auto_reset_after"], 300)
+        # 老账号 settings 缺 auto_reset_after 字段:默认 300,不是 0
+        gs.save_settings(s, PHONE, {"auto_code_after": 300,
+                                    "auto_revoke_after": 600})
+        self.assertEqual(gs.get_settings(s, PHONE)["auto_reset_after"], 300)
+        out = gs.apply_settings_update(s, PHONE, {"auto_reset_after": 0})
+        self.assertEqual(out["auto_reset_after"], 0)
+        for bad in ({"auto_reset_after": 3601}, {"auto_reset_after": -1}):
+            with self.assertRaises(ValueError):
+                gs.apply_settings_update(s, PHONE, bad)
+        gs.save_reset_events(s, PHONE, [
+            {"id": "9", "status": "pending", "detected_at": "x"}])
+        self.assertEqual(gs.get_reset_events(s, PHONE)[0]["id"], "9")
+        gs.mutate_reset_events(s, PHONE, lambda lst: {
+            "next": [dict(c, status="cancel") for c in lst], "result": {}})
+        self.assertEqual(gs.get_reset_events(s, PHONE)[0]["status"], "cancel")
+        gs.delete_account_data(s, PHONE)
+        self.assertEqual(s.keys("acct:%s:" % PHONE), [])
 
 
 if __name__ == "__main__":
