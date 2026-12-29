@@ -827,17 +827,22 @@ LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div>
 IMPORT_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">导入会话</div><div class="panel-desc">上传 ZIP 压缩包。每个以手机号命名的文件夹中必须包含一个 .session 文件和一个包含有效 API 凭据与设备信息的 .json 文件。</div></div></div><form method="post" action="/admin/import_session" enctype="multipart/form-data"><div class="label">ZIP 压缩包</div><input type="file" name="session_file" accept=".zip" required><div class="label">标签</div><input type="text" name="tag" placeholder="可选"><div class="actions"><button class="primary" type="submit">上传并导入</button></div></form></section>"""
 ADD_ACCOUNT_CONTENT = """<div class="topbar"><div><h1>添加账号</h1><div class="subtitle">创建本地 Telethon 会话，或导入已有的会话文件夹压缩包。</div></div><div class="live"><span class="dot"></span> 服务器在线</div></div><div class="admin-grid">__LOGIN_PANEL____IMPORT_PANEL__</div>"""
 COPY_SCRIPT = """<script>
-function copyText(text) {
-if (navigator.clipboard && navigator.clipboard.writeText) {
-navigator.clipboard.writeText(text);
-return;
-}
+function copyText(text, done) {
+function fallback() {
 var ta = document.createElement("textarea");
 ta.value = text;
 document.body.appendChild(ta);
 ta.select();
-document.execCommand("copy");
+var ok = false;
+try { ok = document.execCommand("copy"); } catch (e) {}
 document.body.removeChild(ta);
+if (done) done(ok);
+}
+if (navigator.clipboard && navigator.clipboard.writeText) {
+navigator.clipboard.writeText(text).then(function() { if (done) done(true); }, fallback);
+return;
+}
+fallback();
 }
 </script>"""
 ACCOUNTS_SCRIPT = """<script>
@@ -887,33 +892,44 @@ hidden.value = pageOrigin();
 function selectedAccountBoxes() {
 return Array.prototype.slice.call(document.querySelectorAll("#account-items input[name=\\"account_ids\\"]:checked"));
 }
-function submitTagForm(boxes, tag) {
-var form = document.createElement("form");
-form.method = "post";
-form.action = "/admin/bulk_tag";
-var input = document.createElement("input");
-input.type = "hidden";
-input.name = "tag";
-input.value = tag;
-form.appendChild(input);
-for (var i = 0; i < boxes.length; i++) {
-var item = document.createElement("input");
-item.type = "hidden";
-item.name = "account_ids";
-item.value = boxes[i].value;
-form.appendChild(item);
-}
-document.body.appendChild(form);
-window.submitAdminForm(form);
-}
-function maybeBulkTagAfterCopy(boxes) {
-if (!boxes.length) return;
-if (confirm("同时为所选账号批量设置标签吗？")) {
-var tag = prompt("输入所选账号的标签");
-if (tag !== null && tag !== "") {
-submitTagForm(boxes, tag);
-}
-}
+function showKeysModal(text) {
+var old = document.getElementById("keys-modal");
+if (old) { old.remove(); }
+var wrap = document.createElement("div");
+wrap.id = "keys-modal";
+wrap.style.cssText = "position:fixed;inset:0;z-index:99999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:20px;box-sizing:border-box;";
+var card = document.createElement("div");
+card.style.cssText = "background:var(--card,#fff);color:var(--text,#111);border-radius:16px;padding:18px;width:100%;max-width:520px;box-sizing:border-box;";
+var title = document.createElement("div");
+title.textContent = "所选账号的密钥";
+title.style.cssText = "font-weight:700;font-size:17px;margin-bottom:12px;";
+var ta = document.createElement("textarea");
+ta.readOnly = true;
+ta.value = text;
+ta.rows = Math.min(10, Math.max(3, text.split("\\n").length));
+ta.style.cssText = "width:100%;box-sizing:border-box;font-family:monospace;font-size:13px;padding:10px;border-radius:10px;border:1px solid rgba(128,128,128,.4);background:transparent;color:inherit;";
+var row = document.createElement("div");
+row.style.cssText = "display:flex;gap:10px;margin-top:14px;";
+var copyBtn = document.createElement("button");
+copyBtn.type = "button";
+copyBtn.textContent = "复制全部";
+copyBtn.style.cssText = "flex:1;padding:12px;border:none;border-radius:10px;background:#0ea5e9;color:#fff;font-size:15px;";
+copyBtn.onclick = function() {
+copyText(text, function(ok) { copyBtn.textContent = ok ? "已复制" : "复制失败，长按文本手动复制"; });
+};
+var closeBtn = document.createElement("button");
+closeBtn.type = "button";
+closeBtn.textContent = "关闭";
+closeBtn.style.cssText = "flex:1;padding:12px;border:none;border-radius:10px;background:rgba(128,128,128,.25);color:inherit;font-size:15px;";
+closeBtn.onclick = function() { wrap.remove(); };
+row.appendChild(copyBtn);
+row.appendChild(closeBtn);
+card.appendChild(title);
+card.appendChild(ta);
+card.appendChild(row);
+wrap.appendChild(card);
+wrap.addEventListener("click", function(e) { if (e.target === wrap) { wrap.remove(); } });
+document.body.appendChild(wrap);
 }
 function copySelectedKeys() {
 var boxes = selectedAccountBoxes();
@@ -925,10 +941,15 @@ lines.push(key);
 }
 }
 if (!lines.length) {
+alert("请先勾选账号。");
 return;
 }
-copyText(lines.join("\\n"));
-maybeBulkTagAfterCopy(boxes);
+if (!confirm("复制所选 " + lines.length + " 个账号的密钥？")) {
+return;
+}
+copyText(lines.join("\\n"), function(ok) {
+alert(ok ? "已复制所选账号的密钥。" : "复制失败，请长按手动复制。");
+});
 }
 function randomSelect() {
 var input = document.getElementById("random-count");
@@ -937,8 +958,10 @@ var boxes = document.querySelectorAll("#account-items input[name=\\"account_ids\
 if (!boxes.length) {
 return;
 }
-if (isNaN(n) || n < 0) {
-n = 0;
+if (isNaN(n) || n <= 0) {
+alert("请先在「数量」里输入要随机选几个账号。");
+if (input) { input.focus(); }
+return;
 }
 if (n > boxes.length) {
 n = boxes.length;
@@ -972,9 +995,20 @@ boxes[i].checked = src.checked;
 }
 document.addEventListener("DOMContentLoaded", function() {
 rewriteKeyAttributes();
-var form = document.getElementById("bulk-form");
+});
+// Bulk confirm must cancel the submit itself: returning confirm() from
+// an addEventListener handler is ignored, so cancelling kick/revoke
+// still submitted and landed on the dashboard (and would have run the
+// action). Delegated + capture phase + bound once, so it also survives
+// morph swaps that replace #bulk-form without refiring DOMContentLoaded.
+if (!window.__bulkConfirmBound) {
+window.__bulkConfirmBound = 1;
+document.addEventListener("submit", function(ev) {
+var form = ev.target;
 if (form) {
-form.addEventListener("submit", function(ev) {
+if (form.id !== "bulk-form") {
+return;
+}
 var submitter = ev.submitter;
 var action = "";
 if (submitter && submitter.getAttribute("formaction")) {
@@ -982,28 +1016,113 @@ action = submitter.getAttribute("formaction");
 } else {
 action = form.getAttribute("action") || "";
 }
+// No selection: prompt in place, never submit to the error page.
+// kick_all is exempt (it acts on every visible account by design).
+// This runs before any confirm/prompt below, so cancelling or an
+// empty selection can never reach the server.
+if (action.indexOf("/admin/kick_all") < 0 && !selectedAccountBoxes().length) {
+alert("请先勾选账号。");
+ev.preventDefault();
+ev.stopPropagation();
+return;
+}
 if (action.indexOf("/admin/revoke_selected") >= 0) {
-return confirm(REVOKE_WARNING);
+if (!confirm(REVOKE_WARNING)) {
+ev.preventDefault();
+ev.stopPropagation();
+}
+return;
 }
 if (action.indexOf("/admin/kick_selected") >= 0 || action.indexOf("/admin/kick_all") >= 0) {
-return confirm(KICK_WARNING);
+if (!confirm(KICK_WARNING)) {
+ev.preventDefault();
+ev.stopPropagation();
+}
+return;
 }
 if (action.indexOf("/admin/delete_selected") >= 0) {
-return true;
+if (!confirm("删除所选账号及其本地会话文件？")) {
+ev.preventDefault();
+ev.stopPropagation();
+}
+return;
 }
 if (action.indexOf("/admin/download_keys") >= 0 || action.indexOf("/admin/download_sessions_zip") >= 0) {
-if (confirm("同时为所选账号批量设置标签吗？")) {
-var tag = prompt("输入所选账号的标签");
-if (tag !== null && tag !== "") {
-form.querySelector("#bulk_tag_apply").value = "1";
-form.querySelector("#bulk_tag").value = tag;
+// Confirm first, then fetch. Never navigate: the Mini App webview
+// renders a blob/text download as a stuck plain-text page. Keys are
+// shown in a modal (copy from there); the zip goes to the iOS share
+// sheet (save to Files) when available, blob download elsewhere.
+ev.preventDefault();
+ev.stopPropagation();
+var isKeys = action.indexOf("/admin/download_keys") >= 0;
+var count = selectedAccountBoxes().length;
+if (!confirm((isKeys ? "下载所选 " : "下载所选 ") + count + (isKeys ? " 个账号的密钥？" : " 个账号的会话？"))) {
+return;
 }
+var fd = new FormData(form);
+fetch(action, {method: "POST", credentials: "same-origin", body: new URLSearchParams(fd)}).then(function(r) {
+if (!r.ok) { throw new Error("download failed"); }
+var name = isKeys ? "keys.txt" : "sessions.zip";
+var disp = r.headers.get("Content-Disposition") || "";
+var m = disp.match(/filename="?([^";]+)"?/);
+if (m) { name = m[1]; }
+if (isKeys) {
+return r.text().then(function(text) { showKeysModal(text); });
 }
+return r.blob().then(function(blob) {
+var file = null;
+try { file = new File([blob], name, {type: blob.type || "application/zip"}); } catch (e) {}
+if (file && navigator.canShare && navigator.canShare({files: [file]})) {
+return navigator.share({files: [file], title: name});
 }
-return true;
+var url = URL.createObjectURL(blob);
+var a = document.createElement("a");
+a.href = url;
+a.download = name;
+document.body.appendChild(a);
+a.click();
+document.body.removeChild(a);
+setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
 });
-}
+}).catch(function(err) {
+if (err && err.name === "AbortError") { return; }
+alert("下载失败，请重试。");
 });
+return;
+}
+}
+}, true);
+}
+// Universal confirm for single-account/destructive forms: inline
+// onsubmit="return confirm(...)" depends on handler order vs the
+// fetch interceptors (PWA/Mini App); a delegated capture handler that
+// preventDefault()+stopPropagation() on cancel is unambiguous on
+// every surface and survives morph swaps. Forms carry data-confirm.
+if (!window.__dataConfirmBound) {
+window.__dataConfirmBound = 1;
+document.addEventListener("submit", function(ev) {
+var form = ev.target;
+if (!form || !form.getAttribute) {
+return;
+}
+var msg = form.getAttribute("data-confirm");
+if (msg && !confirm(msg)) {
+ev.preventDefault();
+ev.stopPropagation();
+return;
+}
+// 2FA bulk form (has bulk_new): no checked account -> prompt in
+// place instead of the server error page. The per-account form has
+// no bulk_new input and is untouched.
+if ((form.getAttribute("action") || "").indexOf("/admin/save_twofa") >= 0
+&& form.querySelector('input[name="bulk_new"]')
+&& !form.querySelector('input[name="twofa_ids"]:checked')) {
+alert("请先勾选账号。");
+ev.preventDefault();
+ev.stopPropagation();
+}
+}, true);
+}
 </script>"""
 PLATFORM_SCRIPT = """<script>
 var PLATFORM_DATA = __PLATFORM_DATA__;
@@ -1088,7 +1207,10 @@ return r.json();
 var box = document.getElementById("detect-box");
 var bar = document.getElementById("detect-bar");
 var label = document.getElementById("detect-label");
-if (!box || !bar || !label) return;
+if (!box || !bar || !label) {
+if (window.__phoneDetectTimer) { clearInterval(window.__phoneDetectTimer); window.__phoneDetectTimer = null; }
+return;
+}
 if (st.running) {
 box.style.display = "block";
 var pct = st.total > 0 ? Math.floor(st.done * 100 / st.total) : 0;
@@ -1107,10 +1229,13 @@ box.style.display = "none";
 }
 }).catch(function() {});
 }
-document.addEventListener("DOMContentLoaded", function() {
+// Start immediately: Mini App/PWA morph swaps never refire
+// DOMContentLoaded, so a DOMContentLoaded-only poll left the page
+// stuck on "检测已开始" with no progress or completion.
 pollDetect();
-setInterval(pollDetect, 1000);
-});
+if (!window.__phoneDetectTimer) {
+window.__phoneDetectTimer = setInterval(pollDetect, 1000);
+}
 </script>"""
 
 
@@ -2513,13 +2638,18 @@ var busy=false;
 // Save without flash: morph only changed top-level blocks of <main>
 // (document.open/write blanked the whole screen on PWA). Unchanged
 // sections, inputs and focus stay untouched; scroll is preserved.
-function morphSwap(html,url,y){
+// Morph is same-page only: a cross-page target (different pathname, or
+// a different guard account detail) replaces <main> in one assignment,
+// so retained blocks from the old page never overlap the new page for
+// a frame during the switch.
+function pageKey(u){return u.pathname+"?"+(u.pathname==="/admin/guard"?(u.searchParams.get("account")||""):"");}
+function morphSwap(html,url,y,samePage){
 var doc=new DOMParser().parseFromString(html,"text/html");
 var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");
 if(!nm||!cm)return false;
 var ae=document.activeElement,fid=ae&&ae.id?ae.id:"";
 var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);
-if(co.length!==no.length){cm.innerHTML=nm.innerHTML;}
+if(!samePage||co.length!==no.length){cm.innerHTML=nm.innerHTML;}
 else{for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
 var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");
 if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;
@@ -2534,6 +2664,7 @@ function send(f,b){
 var u=new URL((b&&b.getAttribute("formaction"))||f.getAttribute("action")||location.href,location.href);
 var m=((b&&b.getAttribute("formmethod"))||f.getAttribute("method")||"get").toLowerCase();
 if(!mine(u)||(m!=="get"&&m!=="post"))return false;
+if(u.pathname==="/admin/download_keys"||u.pathname==="/admin/download_sessions_zip")return false; // file download: native submit, fetch would swallow it
 var fd=new FormData(f);if(b&&b.name)fd.append(b.name,b.value);
 if(m==="get"){u.search=new URLSearchParams(fd).toString();go(u);return true;}
 if(busy)return true;busy=true;
@@ -2548,7 +2679,7 @@ var t=new URL(target,location.href);
 // the history shaping; same-level save morphs in place, zero flash.
 if(lv(t)!==c){go(t);return;}
 c=lv(t);
-if(!morphSwap(h,target,y))go(t);});})
+if(!morphSwap(h,target,y,pageKey(t)===pageKey(new URL(location.href))))go(t);});})
 .catch(function(){busy=false;alert("Network error");});
 return true;}
 window.addEventListener("submit",function(e){if(!e.defaultPrevented&&send(e.target,e.submitter))e.preventDefault();});
@@ -2583,14 +2714,17 @@ function tgUpdateBack(){var tg=window.Telegram&&Telegram.WebApp;if(!tg||!tg.Back
 function tgReauth(u){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initData;if(!d){location.assign("/app");return;}fetch("/api/panel-auth",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:"init_data="+encodeURIComponent(d)}).then(function(){tgNav(u);}).catch(function(){location.assign("/app");});}
 // Morph only changed top-level blocks of <main>: unchanged sections
 // (and their inputs/focus) stay untouched, so a save does not flash
-// from a whole-main innerHTML repaint.
+// from a whole-main innerHTML repaint. Morph is same-page only;
+// cross-page navigation replaces <main> in one assignment so old-page
+// blocks never overlap the new page for a frame.
 function tgMorph(cm,nm){var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);if(co.length!==no.length){cm.innerHTML=nm.innerHTML;return;}for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
-function tgSwap(html,u,keepY){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";tgMorph(cm,nm);var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
-function tgFetch(u,keepY,after){window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text().then(function(html){return{html:html,url:r.url||u};});}).then(function(res){if(gen!==window.__tgMiniGen)return;try{history.replaceState({tgSentinel:1},"",res.url)}catch(e){}if(tgSwap(res.html,res.url,keepY)&&after)after(res.url);}).catch(function(){location.assign(u);});}
+function tgPageKey(u){try{var x=new URL(u,location.href);return x.pathname+"?"+(x.pathname==="/admin/guard"?(x.searchParams.get("account")||""):"")}catch(e){return u}}
+function tgSwap(html,u,keepY,morph){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";if(morph)tgMorph(cm,nm);else cm.innerHTML=nm.innerHTML;var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
+function tgFetch(u,keepY,after){window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text().then(function(html){return{html:html,url:r.url||u};});}).then(function(res){if(gen!==window.__tgMiniGen)return;try{history.replaceState({tgSentinel:1},"",res.url)}catch(e){}if(tgSwap(res.html,res.url,keepY,false)&&after)after(res.url);}).catch(function(){location.assign(u);});}
 function tgNav(u,keepY,mode){if(mode==="push"){var st=tgStack();if(st.length&&st[st.length-1].u===location.href)st.pop();st.push({u:location.href,y:window.scrollY||0});tgSetStack(st);}tgFetch(u,keepY||0);}
 function tgBack(){var st=tgStack();var prev=st.pop();tgSetStack(st);if(prev&&prev.u!==location.href){tgFetch(prev.u,prev.y||0);return;}var p=parentUrl();if(p)tgFetch(p,0);else tgUpdateBack();}
 window.addEventListener("popstate",function(){tgSentinel();tgBack();});
-window.addEventListener("submit",function(e){var f=e.target;if(!f||e.defaultPrevented)return;var act=(e.submitter&&e.submitter.getAttribute("formaction"))||f.getAttribute("action")||"";if(act.indexOf("/admin/")!==0)return;if(act.indexOf("/admin/download_keys")===0||act.indexOf("/admin/download_sessions_zip")===0)return;if((f.getAttribute("method")||"get").toLowerCase()!=="post")return;e.preventDefault();var y=window.scrollY||0;var fd=new FormData(f);if(e.submitter&&e.submitter.name)fd.append(e.submitter.name,e.submitter.value);var mp=(f.getAttribute("enctype")||"").indexOf("multipart")>=0;window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(act,{method:"POST",credentials:"same-origin",body:mp?fd:new URLSearchParams(fd)}).then(function(r){return r.text().then(function(html){if(gen!==window.__tgMiniGen)return;var target=r.url||location.href;try{history.replaceState({tgSentinel:1},"",target);}catch(e){}if(!tgSwap(html,target,y))tgFetch(target,y);});}).catch(function(){f.submit();});});
+window.addEventListener("submit",function(e){var f=e.target;if(!f||e.defaultPrevented)return;var act=(e.submitter&&e.submitter.getAttribute("formaction"))||f.getAttribute("action")||"";if(act.indexOf("/admin/")!==0)return;if(act.indexOf("/admin/download_keys")===0||act.indexOf("/admin/download_sessions_zip")===0)return;if((f.getAttribute("method")||"get").toLowerCase()!=="post")return;e.preventDefault();var y=window.scrollY||0;var fd=new FormData(f);if(e.submitter&&e.submitter.name)fd.append(e.submitter.name,e.submitter.value);var mp=(f.getAttribute("enctype")||"").indexOf("multipart")>=0;window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(act,{method:"POST",credentials:"same-origin",body:mp?fd:new URLSearchParams(fd)}).then(function(r){return r.text().then(function(html){if(gen!==window.__tgMiniGen)return;var target=r.url||location.href;try{history.replaceState({tgSentinel:1},"",target);}catch(e){}if(!tgSwap(html,target,y,tgPageKey(target)===tgPageKey(location.href)))tgFetch(target,y);});}).catch(function(){f.submit();});});
 window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();if(p==="/admin"){tgSetStack([]);tgNav(u.href,0,"replace");}else tgNav(u.href,0,"push");});
 function parentUrl(){var u=new URL(location.href);var p=u.pathname.replace(/[/]+$/,"");if(p==="/admin")return null;var seg=p.split("/");var detail=seg.length>3||(p==="/admin/guard"&&u.searchParams.has("account"));if(detail){if(p==="/admin/guard")return u.origin+"/admin/guard";return u.origin+"/"+seg.slice(1,3).join("/")}return u.origin+"/admin"}
 function tgHidePush(){var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
@@ -3156,7 +3290,7 @@ def _panel_admins_html():
             '<button class="button" type="button" data-authz-perm="{0}" '
             'onclick="var e=document.getElementById(\'authz-perm-{0}\');'
             'e.style.display=e.style.display===\'none\'?\'block\':\'none\'">权限管理</button>'
-            '<form method="post" action="/admin/panel-admins/remove" class="inline-form">'
+            '<form method="post" action="/admin/panel-admins/remove" class="inline-form" data-confirm="确定移除这个授权用户吗？">'
             '<input type="hidden" name="tgid" value="{0}">'
             '<button class="button" type="submit">移除</button></form></div></div>'
             '<div id="authz-perm-{0}" style="display:none;margin-top:12px">'
@@ -3781,11 +3915,11 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                         '<div class="item-phone">{2}</div></div><div class="item-actions">'
                         '<button type="button" data-copy="{1}" onclick="copyText(applyPageOrigin(this.dataset.copy))">复制</button>'
                         '<a class="button" href="/getcode/{0}">打开</a>'
-                        '<form class="inline-form" method="post" action="/admin/kick/{0}" onsubmit="return confirm(KICK_WARNING);">'
+                        '<form class="inline-form" method="post" action="/admin/kick/{0}" data-confirm="' + KICK_WARNING + '">'
                         '<button type="submit" class="danger">踢下线</button></form>'
-                        '<form class="inline-form" method="post" action="/admin/revoke/{0}" onsubmit="return confirm(REVOKE_WARNING);">'
+                        '<form class="inline-form" method="post" action="/admin/revoke/{0}" data-confirm="' + REVOKE_WARNING + '">'
                         '<button type="submit" class="danger">注销</button></form>'
-                        '<form class="inline-form" method="post" action="/admin/delete/{0}" onsubmit="return confirm(\'删除此账号及其本地会话文件？\');">'
+                        '<form class="inline-form" method="post" action="/admin/delete/{0}" data-confirm="删除此账号及其本地会话文件？">'
                         '<button type="submit">删除</button></form></div></div></div>'
                     ).format(safe_id, safe_copy, safe_phone)
                 account_body = items or '<div class="panel"><div class="small">暂无账号。</div></div>'
@@ -3797,8 +3931,6 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     '<div class="code-filters">{0}</div>'
                     '<form id="bulk-form" method="post" action="/admin/download_keys">'
                     '<input type="hidden" name="base_url" id="page-origin" value="">'
-                    '<input type="hidden" name="bulk_tag_apply" id="bulk_tag_apply" value="">'
-                    '<input type="hidden" name="bulk_tag" id="bulk_tag" value="">'
                     '<div class="accounts-toolbar"><div class="random-field">'
                     '<label class="select-all-row"><input type="checkbox" onchange="toggleAll(this)"> 全选</label>'
                     '<input type="number" id="random-count" min="0" step="1" placeholder="数量">'
@@ -3809,7 +3941,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     '<button type="submit" class="danger" formaction="/admin/kick_selected">踢下线</button>'
                     '<button type="submit" class="danger" formaction="/admin/kick_all">全部踢下线</button>'
                     '<button type="submit" class="danger" formaction="/admin/revoke_selected">注销</button>'
-                    '<button type="submit" class="danger" formaction="/admin/delete_selected" onclick="return confirm(\'删除所选账号及其本地会话文件？\')">删除</button></div></div>'
+                    '<button type="submit" class="danger" formaction="/admin/delete_selected">删除</button></div></div>'
                     '<div class="accounts-toolbar"><div class="tag-form"><input type="text" name="tag" placeholder="为所选账号批量设置标签">'
                     '<button type="submit" formaction="/admin/bulk_tag">设置标签</button></div></div></form>'
                     '<div id="account-items" class="accounts-list">{1}</div>'
@@ -5195,10 +5327,6 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if not account_ids:
                 self._send_html(200, message_page("错误", "未选择账号。"))
                 return
-            if get_first(data, "bulk_tag_apply", "") == "1":
-                tag = get_first(data, "bulk_tag", "").strip()
-                for account_id in account_ids:
-                    update_meta(account_id, tag=tag)
             base_url = sanitize_base_url(get_first(data, "base_url", "")) or self._get_base_url()
             lines = []
             for account_id in account_ids:
@@ -5212,10 +5340,6 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if not account_ids:
                 self._send_html(200, message_page("错误", "未选择账号。"))
                 return
-            if get_first(data, "bulk_tag_apply", "") == "1":
-                tag = get_first(data, "bulk_tag", "").strip()
-                for account_id in account_ids:
-                    update_meta(account_id, tag=tag)
             data_zip = build_sessions_zip(account_ids)
             if not data_zip:
                 self._send_html(200, message_page("错误", "没有可下载的会话文件。"))
@@ -5549,6 +5673,11 @@ async def _guard_bot_bootstrap(bot, stop_event):
         except Exception as exc:  # noqa: BLE001
             print("TG Guardian bot takeover failed, polling not started:", exc)
             return
+    try:
+        await bot.ensure_menu()
+        print('TG Guardian bot menu updated:', bot.miniapp_panel_url())
+    except Exception as exc:  # noqa: BLE001
+        print('TG Guardian bot ensure_menu failed:', exc)
     await _guard_bot_supervised(bot, stop_event)
 
 
@@ -5840,7 +5969,7 @@ def _guard_session_html(sess, phone):
         actions = (
             '<div class="item-actions">'
             '<form class="inline-form" method="post" action="/admin/guard/revoke-session" '
-            'onsubmit="return confirm(\'确定退出这个设备的登录吗？\')">'
+            'data-confirm="确定退出这个设备的登录吗？">'
             '<input type="hidden" name="phone" value="{0}">'
             '<input type="hidden" name="hash" value="{1}">'
             '<button class="danger" type="submit">退出</button></form></div>'
@@ -6722,7 +6851,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<input type="hidden" name="phone" value="{12}">'
         '<button class="button" type="submit">探测 Flood</button></form>'
         '<form method="post" action="/admin/guard/manual-flood" style="margin:0" '
-        'onsubmit="return confirm(\'立刻手动触发一次 Flood 保护？触发后新登录会被堵约 1 小时。\')">'
+        'data-confirm="立刻手动触发一次 Flood 保护？触发后新登录会被堵约 1 小时。">'
         '<input type="hidden" name="phone" value="{12}">'
         '<button class="button" type="submit">手动触发 Flood</button></form></div>{17}'
         '<div class="accounts-head"><div><div class="panel-title">已信任会话</div></div></div><div id="guard-sessions">{9}</div>'
