@@ -190,6 +190,7 @@ When upstream releases a new version: open your fork → **Sync fork** → **Upd
 - **Session files are account login credentials**; pick a trustworthy platform. With `sessions/` anyone can log in as you without a code — never download and send those files to anyone.
 - **Free tiers: watch sleep and volume size.** The guardian must stay online long-term; avoid tiers that sleep for long stretches — asleep means unguarded and no alerts.
 - A few minutes without a running instance during platform restarts/migrations is normal; frequent restarts mean switching tier or platform.
+- **A slow panel is usually the network path**: the platform address connects straight to its datacenter, so distance means lag. Putting your own domain behind a CDN (e.g. Cloudflare with the orange-cloud proxy on) helps a lot; a domain pointing straight at the server does not speed anything up. With a CDN, set `MINIAPP_ORIGIN` and the BotFather Mini App URL to your domain.
 - No secrets in the fork. Environment variables go in the platform backend only; never commit `.env` (`.gitignore` already excludes it — don't force-add).
 
 ### Option 2: Own server + domain (Docker Compose + Caddy auto HTTPS)
