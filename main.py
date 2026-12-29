@@ -6458,7 +6458,10 @@ def _guard_protection_status_html(acct):
             what = {"2fa": "Flood保护"}.get(
                         str(frozen.get("mode") or ""), "已冻结")
             line, cls = "Flood 保护进行中", "status error"
-            detail = "正在{0}，预计恢复 {1}。".format(what, rec_at or "未知")
+            if acct.get("sustain"):
+                detail = "持续保护中，一直处于保护状态。"
+            else:
+                detail = "正在{0}，预计恢复 {1}。".format(what, rec_at or "未知")
         else:
             pend_dev = [d for d in (acct.get("pending_devices", []) or [])
                         if (d.get("status") or "pending") == "pending"]
@@ -6682,6 +6685,10 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
     # Alert log (newest first, from /pending): the first 5 lines
     # inline, the rest behind an expandable banner whose box scrolls.
     alert_lines = acct.get("alerts", []) or []
+    if acct.get("sustain"):
+        # Sustained protection never "recovers" between triggers;
+        # the expected-recovery suffix is noise on every line.
+        alert_lines = [re.sub(r"，预计恢复[^。]*", "", str(line)) for line in alert_lines]
     if not alert_lines:
         alerts_html = '<div class="small">暂无告警记录。</div>'
     elif len(alert_lines) <= 5:
@@ -6689,21 +6696,22 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
             '<div class="small">{0}</div>'.format(html_escape(str(line)))
             for line in alert_lines)
     else:
-        first = "".join(
+        # One scroll box for the whole list: collapsed shows the
+        # first 5 lines, expanded shows 20 and scrolls the rest
+        # inside the same box (from the top, not mid-list).
+        all_lines = "".join(
             '<div class="small">{0}</div>'.format(html_escape(str(line)))
-            for line in alert_lines[:5])
-        rest = "".join(
-            '<div class="small">{0}</div>'.format(html_escape(str(line)))
-            for line in alert_lines[5:])
+            for line in alert_lines)
         rest_count = len(alert_lines) - 5
         alerts_html = (
-            first +
-            '<div id="guard-alerts-rest" style="display:none;max-height:280px;overflow-y:auto;margin-top:8px">'
-            + rest + '</div>'
+            '<div id="guard-alerts-box" style="max-height:7em;overflow:hidden">'
+            + all_lines + '</div>'
             '<button type="button" class="button" style="margin-top:8px" '
-            'onclick="var r=document.getElementById(\'guard-alerts-rest\');'
-            'var open=r.style.display===\'none\';'
-            'r.style.display=open?\'\':\'none\';'
+            'onclick="var r=document.getElementById(\'guard-alerts-box\');'
+            'var open=r.style.overflow!==\'auto\';'
+            'r.style.maxHeight=open?\'28em\':\'7em\';'
+            'r.style.overflow=open?\'auto\':\'hidden\';'
+            'if(!open)r.scrollTop=0;'
             'this.textContent=open?\'收起\':\'展开其余 ' + str(rest_count) + ' 条\';">'
             '展开其余 ' + str(rest_count) + ' 条</button>'
         )
@@ -6819,10 +6827,13 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
                         str(result.get("expected_recovery_at")).replace("Z", "+00:00")).timestamp())
                 except (ValueError, TypeError):
                     rec_at = ""
-            probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：上次探测{0}仍在限制中{1}，预计恢复 {2}。</div>'.format(
-                " " + at if at else "",
-                "（" + html_escape(detail) + "）" if detail else "",
-                rec_at or "未知")
+            if sustain:
+                probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：持续保护中。</div>'
+            else:
+                probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：上次探测{0}仍在限制中{1}，预计恢复 {2}。</div>'.format(
+                    " " + at if at else "",
+                    "（" + html_escape(detail) + "）" if detail else "",
+                    rec_at or "未知")
     else:
         _fr = acct.get("code_frozen") or {}
         _rec = ""
@@ -6833,7 +6844,9 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
                     _rec = _guard_time(_ts)
             except (ValueError, TypeError):
                 _rec = "未知"
-        if _rec:
+        if _rec and sustain:
+            probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：持续保护中。</div>'
+        elif _rec:
             probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：保护进行中，预计恢复 {0}。</div>'.format(_rec)
         else:
             probe_line = '<div style="font-size:15px;font-weight:800;margin:10px 0 6px">Flood 状态：未知。</div>'
