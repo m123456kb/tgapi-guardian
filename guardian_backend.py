@@ -373,6 +373,32 @@ class GuardianBackend:
                              % self._label(phone), phone=phone)
         return True
 
+    def _check_recovery_notify(self, phone):
+        """Sustained protection off + expected recovery reached (last
+        trigger + up to 24 h): push once that the account should be
+        recovered. While sustain is on the estimate keeps moving, so
+        no recovery push then. Flag on the record prevents repeats
+        across restarts; a fresh trigger replaces the record."""
+        try:
+            if gs.get_sustain(self.state, phone):
+                return
+            rec = gs.get_code_frozen(self.state, phone)
+            if not isinstance(rec, dict) or rec.get("recovery_notified"):
+                return
+            rec_ms = _ms_from_iso(rec.get("expected_recovery_at"))
+            if rec_ms is None or int(time.time() * 1000) < rec_ms:
+                return
+            rec["recovery_notified"] = True
+            gs.put_code_frozen(self.state, phone, rec)
+            gs.append_alert(self.state, phone,
+                            "[%s] Flood保护预计已恢复" % _iso_now())
+            self._send_owner(
+                "✅ TG Guardian【%s】：持续保护已关闭满预计时长，"
+                "账号预计已恢复，可以正常登录了。" % self._label(phone),
+                phone=phone)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("recovery notify failed %s: %s", phone, exc)
+
     # ------------------------------------------------------------ /pending
     def fetch_pending(self):
         """Build the GET /pending payload from local state — the same
@@ -401,6 +427,7 @@ class GuardianBackend:
         per_account = {}
         for acct in accounts:
             phone = acct.get("phone")
+            self._check_recovery_notify(phone)
             try:
                 per_account[phone] = {
                     "pending": gs.get_pending_list(self.state, phone),
