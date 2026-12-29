@@ -563,6 +563,75 @@ def _save_account_order(phones, surface="dashboard"):
     return orders[surface]
 
 
+# Custom shortcut entries on dashboard account cards (max 3 per
+# account, chosen from the nav pages). Stored server-side in
+# sessions/custom_entries.json {phone_digits: [entry_key]}. Saving
+# while order-sync is on applies the same set to every account on
+# the dashboard; with sync off it touches only that account.
+CUSTOM_ENTRIES = (
+    ("accounts", "账号", "/admin/accounts"),
+    ("download", "会话下载", "/admin/session_download_page"),
+    ("phone", "手机号", "/admin/phone_edit"),
+    ("twofa", "2FA", "/admin/twofa_edit"),
+    ("tags", "标签", "/admin/tags"),
+    ("guard", "反登录", "/admin/guard?account={phone}"),
+)
+_CUSTOM_ENTRY_MAP = {k: (label, href) for k, label, href in CUSTOM_ENTRIES}
+
+
+def _custom_entries_path():
+    return os.path.join(SESSIONS_DIR, "custom_entries.json")
+
+
+def _load_custom_entries():
+    path = _custom_entries_path()
+    if not os.path.exists(path):
+        return {}
+    with file_lock:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            return {}
+    if not isinstance(data, dict):
+        return {}
+    out = {}
+    for phone, keys in data.items():
+        digits = stored_phone_digits(str(phone or ""))
+        if digits and isinstance(keys, list):
+            clean = [k for k in keys if k in _CUSTOM_ENTRY_MAP][:3]
+            if clean:
+                out[digits] = clean
+    return out
+
+
+def _save_custom_entries(phone, keys, all_phones):
+    """Save one account's entries; order-sync on = same set for all
+    dashboard accounts. Returns True when synced to all."""
+    keys = [k for k in (keys or []) if k in _CUSTOM_ENTRY_MAP][:3]
+    # de-dup, keep chosen order
+    seen = []
+    for k in keys:
+        if k not in seen:
+            seen.append(k)
+    keys = seen
+    with file_lock:
+        data = _load_custom_entries()
+        sync = _load_order_sync()
+        targets = list(all_phones) if sync else [phone]
+        for ph in targets:
+            if keys:
+                data[ph] = list(keys)
+            else:
+                data.pop(ph, None)
+        path = _custom_entries_path()
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, path)
+    return sync
+
+
 def _ordered_phones(phones, surface="dashboard"):
     """`phones` in that surface's saved order; unlisted phones keep
     input order last."""
@@ -2959,6 +3028,56 @@ def _drag_handle_html():
             + DRAG_ICON_GRIP + '</span>')
 
 
+CUSTOM_ENTRIES_SCRIPT = r"""<script>(function(){
+if(window.__tgCustomEntries)return;window.__tgCustomEntries=1;
+var CHOICES=[["accounts","账号"],["download","会话下载"],["phone","手机号"],["twofa","2FA"],["tags","标签"],["guard","反登录"]];
+document.addEventListener("click",function(e){
+  var btn=e.target.closest?e.target.closest(".custom-add-btn"):null;
+  if(!btn)return;
+  e.preventDefault();
+  var phone=btn.getAttribute("data-phone")||"";
+  var current=(btn.getAttribute("data-entries")||"").split(",").filter(Boolean);
+  var old=document.getElementById("custom-entries-modal");if(old)old.remove();
+  var wrap=document.createElement("div");wrap.id="custom-entries-modal";
+  wrap.style.cssText="position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px";
+  var rows=CHOICES.map(function(c){
+    var on=current.indexOf(c[0])>=0;
+    return '<label style="display:flex;align-items:center;gap:10px;padding:10px 4px;font-size:15px;cursor:pointer">'
+      +'<input type="checkbox" value="'+c[0]+'"'+(on?" checked":"")+' style="width:20px;height:20px;margin:0">'+c[1]+'</label>';
+  }).join("");
+  wrap.innerHTML='<div style="background:var(--panel,#fff);color:var(--text,#111);border-radius:16px;padding:20px;width:100%;max-width:340px;max-height:85vh;overflow:auto">'
+    +'<div style="font-size:16px;font-weight:800;margin-bottom:4px">自定义入口</div>'
+    +'<div style="font-size:12px;color:var(--muted,#888);margin-bottom:8px">最多选 3 个，显示在「打开」旁边。顺序同步开着时，保存会同步到所有账号。</div>'
+    +rows
+    +'<div style="display:flex;gap:8px;margin-top:14px">'
+    +'<button type="button" id="ce-save" class="button primary" style="flex:1">保存</button>'
+    +'<button type="button" id="ce-cancel" class="button" style="flex:1">取消</button></div></div>';
+  document.body.appendChild(wrap);
+  wrap.addEventListener("click",function(ev){if(ev.target===wrap)wrap.remove();});
+  wrap.querySelector("#ce-cancel").addEventListener("click",function(){wrap.remove();});
+  wrap.querySelectorAll("input[type=checkbox]").forEach(function(cb){
+    cb.addEventListener("change",function(){
+      var n=wrap.querySelectorAll("input[type=checkbox]:checked").length;
+      if(n>3){cb.checked=false;alert("最多选 3 个。");}
+    });
+  });
+  wrap.querySelector("#ce-save").addEventListener("click",function(){
+    var keys=Array.prototype.slice.call(wrap.querySelectorAll("input[type=checkbox]:checked")).map(function(cb){return cb.value;});
+    fetch("/admin/custom-entries",{method:"POST",credentials:"same-origin",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({phone:phone,entries:keys})})
+    .then(function(r){if(!r.ok)throw new Error("bad");return r.json();})
+    .then(function(j){
+      if(!j||!j.ok)throw new Error("bad");
+      wrap.remove();
+      location.href="/admin";
+    })
+    .catch(function(){alert("保存失败，请重试。");});
+  });
+});
+})();</script>"""
+
+
 # Dashboard account-list tools (search / mask / expand). The script
 # ships inside the dashboard content (not admin_scripts) so the Mini
 # App fetch-and-swap navigation re-executes it on the fresh DOM; the
@@ -4116,6 +4235,8 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             viewer = self._viewer_tgid()
             accounts = _visible_metas(viewer, list_accounts())
             handle_html = _drag_handle_html()
+            custom_map = _load_custom_entries()
+            can_edit_custom = _viewer_scope(viewer) == "all"
             items = ""
             for meta in accounts:
                 account_id = str(meta.get("id", ""))
@@ -4127,10 +4248,37 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                      + str(meta.get("tag", "") or "")).strip(), quote=True)
                 order_key = html_escape(
                     stored_phone_digits(meta.get("phone", "")), quote=True)
+                digits = stored_phone_digits(meta.get("phone", ""))
+                entry_keys = custom_map.get(digits, [])
+                entry_btns = ""
+                for k in entry_keys:
+                    label, href = _CUSTOM_ENTRY_MAP[k]
+                    entry_btns += ('<a class="button" style="height:38px;display:inline-flex;align-items:center;line-height:1" href="{0}">{1}</a>'
+                                   .format(html_escape(href.format(phone=digits), quote=True),
+                                           html_escape(label)))
+                if can_edit_custom:
+                    if len(entry_keys) >= 3:
+                        # Full: small square minus = edit/delete entries,
+                        # stays on the same row instead of wrapping.
+                        entry_btns += ('<button type="button" class="button custom-add-btn" '
+                                       'data-phone="{0}" data-entries="{1}" '
+                                       'title="删除或修改自定义入口" aria-label="删除或修改自定义入口" '
+                                       'style="width:38px;height:38px;padding:0;display:inline-flex;'
+                                       'align-items:center;justify-content:center;font-size:18px;line-height:1">－</button>'
+                                       .format(html_escape(digits, quote=True),
+                                               html_escape(",".join(entry_keys), quote=True)))
+                    else:
+                        entry_btns += ('<button type="button" class="button custom-add-btn" '
+                                       'data-phone="{0}" data-entries="{1}" '
+                                       'title="添加自定义入口（最多 3 个）" '
+                                       'style="height:38px;display:inline-flex;align-items:center;line-height:1">＋自定义</button>'
+                                       .format(html_escape(digits, quote=True),
+                                               html_escape(",".join(entry_keys), quote=True)))
                 items += ('<div class="item dash-account" data-search="{3}" '
                           'data-order-key="{4}"><div class="item-top">'
                           '<div class="item-phone dash-phone" data-full="{0}" data-masked="{2}">{0}</div>'
-                          '<div class="item-actions"><a class="button" href="/getcode/{1}">打开</a></div></div>'
+                          '<div class="item-actions" style="flex-wrap:nowrap"><a class="button" style="height:38px;display:inline-flex;align-items:center;line-height:1" href="/getcode/{1}">打开</a>'
+                          + entry_btns + '</div></div>'
                           + handle_html + '</div>'
                           ).format(safe_phone, safe_id, safe_masked, search_key,
                                    order_key)
@@ -4170,7 +4318,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 '<div class="small">没有匹配的账号。</div></div>'
                 '</div>'
             ).format(len(accounts), account_body,
-                     _guard_pending_box_html(viewer_tgid=viewer)) + DRAG_SORT_SCRIPT + DASH_ACCOUNTS_SCRIPT
+                     _guard_pending_box_html(viewer_tgid=viewer)) + DRAG_SORT_SCRIPT + DASH_ACCOUNTS_SCRIPT + CUSTOM_ENTRIES_SCRIPT
             if viewer in (0, _panel_owner_id()):
                 content += _panel_admins_html()
             self._send_html(200, admin_page("仪表盘", content, scripts, "dash"))
@@ -4382,6 +4530,25 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                         merged, other_full, movable=wanted)
                 _write_account_orders(orders)
             self._send_json({"ok": True})
+            return
+        if path == "/admin/custom-entries":
+            viewer = self._viewer_tgid()
+            if _viewer_scope(viewer) != "all":
+                self._send_json_status(403, {"ok": False, "error": "forbidden"})
+                return
+            phone = stored_phone_digits(str(data.get("phone") or "")) if isinstance(data, dict) else ""
+            entries = data.get("entries") if isinstance(data, dict) else None
+            if not phone or not isinstance(entries, list):
+                self._send_json_status(400, {"ok": False, "error": "bad entries"})
+                return
+            all_phones = [stored_phone_digits(m.get("phone", ""))
+                          for m in list_accounts()]
+            all_phones = [ph for ph in all_phones if ph]
+            if phone not in all_phones:
+                self._send_json_status(400, {"ok": False, "error": "bad entries"})
+                return
+            synced = _save_custom_entries(phone, entries, all_phones)
+            self._send_json({"ok": True, "synced": synced})
             return
         if path == "/admin/account-order-sync":
             # Double-tap on a drag handle toggles dashboard/guard
