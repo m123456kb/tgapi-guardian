@@ -341,6 +341,8 @@ TG_PROXY=http://用户名:密码@代理主机:端口
 - **面板能打开但显示不在线 / 守护没启动**：多半是 `BOT_TOKEN` 或 `OWNER_ID` 没填，守护会禁用；补上重启。
 - **启动直接退出、报密码相关错误**：`TGAPI_ADMIN_PASSWORD` 没设或为空。平台部署查环境变量有没有保存并重新部署；compose 部署查 `.env` 是否和 compose 文件同目录、占位符 `change-me-to-a-strong-password` 有没有改成自己的密码。
 - **重启后账号全没了**：会话没持久化。Fork + 平台部署是没挂卷或挂错路径，必须挂到 `/app/sessions`；compose 部署别删 `./sessions` 目录。迁移时把 `sessions/` 整个带走。
+- **面板打开慢 / 点菜单要等几秒**：多半是线路问题，服务器本身不忙。绑自己的域名并套 CDN（比如 Cloudflare 开橙色云代理）能快不少，边缘节点离你近；只绑域名直连服务器不加速，域名本身不加速。套 CDN 时 `MINIAPP_ORIGIN` 和 @BotFather 的 Mini App 网址都换成你的域名。
+- **只开 Telegram 内置代理，Mini App 面板打不开**：内置 MTProto 代理只走 Telegram 自己的流量，Mini App 是普通网页，不走那个代理，走手机当时的网络。直连能访问面板域名就能用；不能就开系统代理，或给域名套 CDN 后再试直连。
 - **Mini App 打不开**：Mini App 必须是 HTTPS。检查 `MINIAPP_ORIGIN` 是否为你的 HTTPS 地址（不带末尾斜杠）、@BotFather 里注册的网址是否为 `https://你的地址/app`、改完有没有重新部署。面板和机器人本身不需要域名，见文首说明。
 - **Fork 更新后平台没自动部署**：Sync fork 只更新了 GitHub 上的代码，平台没开自动部署就手动点一次重新部署；构建失败先看平台构建日志，确认构建方式还是根目录 `Dockerfile`。
 - **Sync fork 提示冲突**：你在 Fork 里改过代码。没改过重要东西的话，在 Fork 仓库页选丢弃自己的提交、同步上游；以后别直接改 Fork，设置都走环境变量和面板。
