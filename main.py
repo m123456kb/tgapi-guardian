@@ -4866,6 +4866,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                                   "⚠️ 风险提醒：新设备注销倒计时不足 30 秒，反应窗口很短。"
                                   "你自己刚登录的新设备如果来不及点允许，就会被自动注销，"
                                   "等于白登录；填 0 更是一出现立刻注销、完全没有反应时间。"
+                                  "先等心跳同步一次再设置为零，不然自己刚登录的设备也会被踢。"
                                   "确定要这样用再保持这个设置。")
             if err:
                 self._send_html(200, _guard_error_page(err, account=phone, viewer_tgid=self._viewer_tgid()))
@@ -6142,7 +6143,7 @@ def _guard_session_html(sess, phone):
             '<button class="danger" type="submit">退出</button></form></div>'
         ).format(html_escape(phone, quote=True), html_escape(str(sess.get("hash")), quote=True))
     return (
-        '<div class="item"><div class="item-top"><div>'
+        '<div class="item"><div class="item-top" style="flex-direction:row;align-items:center;justify-content:space-between"><div>'
         '<div class="item-phone">{0}</div>'
         '<div class="small">{1}</div>'
         '<div class="small">{2}</div>'
@@ -6311,6 +6312,10 @@ def _guard_pending_box_html(next_url="/admin", live=True, viewer_tgid=None):
                 '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="code_allow">'
                 '<input type="hidden" name="event" value="{4}"><input type="hidden" name="next" value="{5}">'
                 '<button class="primary" type="submit">同意</button></form>'
+                '<form class="inline-form" method="post" action="/admin/guard/decision">'
+                '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="code_deny_invalidate">'
+                '<input type="hidden" name="event" value="{4}"><input type="hidden" name="next" value="{5}">'
+                '<button class="button" type="submit">作废验证码</button></form>'
                 '<form class="inline-form" method="post" action="/admin/guard/decision">'
                 '<input type="hidden" name="phone" value="{3}"><input type="hidden" name="kind" value="code_deny_2fa">'
                 '<input type="hidden" name="event" value="{4}"><input type="hidden" name="next" value="{5}">'
@@ -6827,7 +6832,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
             '<input type="hidden" name="event" value="{3}"><button class="primary" type="submit">同意</button></form>'
             '<form class="inline-form" method="post" action="/admin/guard/decision">'
             '<input type="hidden" name="phone" value="{2}"><input type="hidden" name="kind" value="code_deny_invalidate">'
-            '<input type="hidden" name="event" value="{3}"><button class="button" type="submit">让验证码失效</button></form>'
+            '<input type="hidden" name="event" value="{3}"><button class="button" type="submit">作废验证码</button></form>'
             '<form class="inline-form" method="post" action="/admin/guard/decision">'
             '<input type="hidden" name="phone" value="{2}"><input type="hidden" name="kind" value="code_deny_2fa">'
             '<input type="hidden" name="event" value="{3}"><button class="danger" type="submit">Flood保护</button></form>'
@@ -7095,7 +7100,9 @@ def guard_page_html(account="", confirm_remove="", error="", notice="", viewer_t
     if error:
         note += '<section class="panel"><div class="warn">{0}</div></section>'.format(html_escape(error))
     if notice:
-        note += '<section class="panel"><div class="small">✅ {0}</div></section>'.format(html_escape(notice))
+        _bad = any(w in notice for w in ("失败", "错误", "无法", "不能", "未", "请重试", "已拒绝", "超时"))
+        note += '<section class="panel"><div class="small">{0} {1}</div></section>'.format(
+            "❌" if _bad else "✅", html_escape(notice))
     if not snap.get("enabled"):
         return head + note + (
             '<section class="panel"><div class="panel-head"><div><div class="panel-title">守护未启用</div>'

@@ -900,7 +900,7 @@ class GuardianBackend:
             alert_text = (
                 "⚠️ TG Guardian【%s】：有人正在请求登录验证码！\n\n"
                 "是你本人在登录吗？\n\n"
-                "🚫 拒绝·让验证码失效：这个验证码立刻作废，对方拿到也没用。\n"
+                "🚫 拒绝·作废验证码：这个验证码立刻作废，对方拿到也没用。\n"
                 "🔒 拒绝·Flood保护：恢复时间按触发次数估算，期间谁都登不上去。%s"
                 % (label, self._pause_note(settings)))
         elif guard_sec == 0:
@@ -913,14 +913,14 @@ class GuardianBackend:
             alert_text = (
                 "⚠️ TG Guardian【%s】：有人正在请求登录验证码！\n\n"
                 "是你本人在登录吗？\n\n"
-                "🚫 拒绝·让验证码失效：这个验证码立刻作废，对方拿到也没用。\n"
+                "🚫 拒绝·作废验证码：这个验证码立刻作废，对方拿到也没用。\n"
                 "🔒 拒绝·Flood保护：恢复时间按触发次数估算，期间谁都登不上去。\n"
                 "%s 秒内没回复会自动%s。"
                 % (label, guard_sec, action_word))
         kb = {"inline_keyboard": [
             [{"text": "✅ 同意",
               "callback_data": "code_allow:%s:%s" % (phone, item["id"])}],
-            [{"text": "🚫 拒绝·让验证码失效",
+            [{"text": "🚫 拒绝·作废验证码",
               "callback_data": "code_deny_invalidate:%s:%s" % (phone, item["id"])}],
             [{"text": "🔒 拒绝·Flood保护",
               "callback_data": "code_deny_2fa:%s:%s" % (phone, item["id"])}],
