@@ -202,7 +202,7 @@ G.API_HASH = "testhash"
 
 # The backend instance the guardian module built at import reads env
 # (empty here); every test patches its methods with capture stubs.
-check("VERSION is v0.7.14", G.VERSION == "v0.7.14", G.VERSION)
+check("VERSION is v0.7.15", G.VERSION == "v0.7.15", G.VERSION)
 check("guardian disabled without env credentials", G.guardian_enabled() is False)
 
 # True originals (the ported scenarios monkeypatch these; restore after).
@@ -1653,7 +1653,7 @@ def test_tab_and_panel():
         "if match:",
         "update_meta(",
         "account_id,",
-        # v0.7.14 open-source: SERVER_PORT from PORT env; orphan-session
+        # v0.7.15 open-source: SERVER_PORT from PORT env; orphan-session
         # recovery is private-only, its provider lines removed.
         "SERVER_PORT = 8000",
         "return account_id",

@@ -1000,6 +1000,48 @@ wrap.appendChild(card);
 wrap.addEventListener("click", function(e) { if (e.target === wrap) { wrap.remove(); } });
 document.body.appendChild(wrap);
 }
+
+// TG-style confirm: Mini App uses Telegram's native dialog; browser/PWA
+// gets a hand-drawn copy (big radius, grey pill cancel, blue pill ok)
+// instead of Safari's confirm(). Async everywhere: tgConfirm(msg, cb).
+function tgConfirm(msg, cb) {
+var tg = window.Telegram && Telegram.WebApp;
+var mini = false;
+try { mini = sessionStorage.getItem("tgMini") === "1"; } catch (e) {}
+if (mini && tg && tg.showConfirm) {
+try { tg.showConfirm(msg, function(ok) { cb(!!ok); }); return; } catch (e) {}
+}
+var old = document.getElementById("tg-confirm-wrap");
+if (old) { old.remove(); }
+var wrap = document.createElement("div");
+wrap.id = "tg-confirm-wrap";
+wrap.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box";
+var card = document.createElement("div");
+card.style.cssText = "background:var(--panel,#fff);color:var(--text,#111);border-radius:28px;padding:22px;width:100%;max-width:340px;box-sizing:border-box;box-shadow:0 12px 40px rgba(0,0,0,.25)";
+var text = document.createElement("div");
+text.textContent = msg;
+text.style.cssText = "font-size:17px;line-height:1.45;margin-bottom:20px;white-space:pre-wrap;word-break:break-word";
+var row = document.createElement("div");
+row.style.cssText = "display:flex;gap:10px";
+var cancel = document.createElement("button");
+cancel.type = "button";
+cancel.textContent = "取消";
+cancel.style.cssText = "flex:1;border:0;border-radius:999px;padding:14px 0;font-size:17px;background:var(--panel2,#f0f0f0);color:var(--text,#111);cursor:pointer";
+var ok = document.createElement("button");
+ok.type = "button";
+ok.textContent = "确定";
+ok.style.cssText = "flex:1;border:0;border-radius:999px;padding:14px 0;font-size:17px;font-weight:600;background:#2481cc;color:#fff;cursor:pointer";
+function done(v) { wrap.remove(); cb(v); }
+cancel.addEventListener("click", function() { done(false); });
+ok.addEventListener("click", function() { done(true); });
+wrap.addEventListener("click", function(e) { if (e.target === wrap) { done(false); } });
+row.appendChild(cancel);
+row.appendChild(ok);
+card.appendChild(text);
+card.appendChild(row);
+wrap.appendChild(card);
+document.body.appendChild(wrap);
+}
 function copySelectedKeys() {
 var boxes = selectedAccountBoxes();
 var lines = [];
@@ -1013,11 +1055,11 @@ if (!lines.length) {
 alert("请先勾选账号。");
 return;
 }
-if (!confirm("复制所选 " + lines.length + " 个账号的密钥？")) {
-return;
-}
+tgConfirm("复制所选 " + lines.length + " 个账号的密钥？", function(yes) {
+if (!yes) { return; }
 copyText(lines.join("\\n"), function(ok) {
 alert(ok ? "已复制所选账号的密钥。" : "复制失败，请长按手动复制。");
+});
 });
 }
 function randomSelect() {
@@ -1095,25 +1137,17 @@ ev.preventDefault();
 ev.stopPropagation();
 return;
 }
-if (action.indexOf("/admin/revoke_selected") >= 0) {
-if (!confirm(REVOKE_WARNING)) {
+var bulkMsg = "";
+if (action.indexOf("/admin/revoke_selected") >= 0) { bulkMsg = REVOKE_WARNING; }
+else if (action.indexOf("/admin/kick_selected") >= 0 || action.indexOf("/admin/kick_all") >= 0) { bulkMsg = KICK_WARNING; }
+else if (action.indexOf("/admin/delete_selected") >= 0) { bulkMsg = "删除所选账号及其本地会话文件？"; }
+if (bulkMsg) {
+if (form.__tgConfirmed) { form.__tgConfirmed = false; return; }
 ev.preventDefault();
 ev.stopPropagation();
-}
-return;
-}
-if (action.indexOf("/admin/kick_selected") >= 0 || action.indexOf("/admin/kick_all") >= 0) {
-if (!confirm(KICK_WARNING)) {
-ev.preventDefault();
-ev.stopPropagation();
-}
-return;
-}
-if (action.indexOf("/admin/delete_selected") >= 0) {
-if (!confirm("删除所选账号及其本地会话文件？")) {
-ev.preventDefault();
-ev.stopPropagation();
-}
+tgConfirm(bulkMsg, function(yes) {
+if (yes) { form.__tgConfirmed = true; form.requestSubmit(submitter || undefined); }
+});
 return;
 }
 if (action.indexOf("/admin/download_keys") >= 0 || action.indexOf("/admin/download_sessions_zip") >= 0) {
@@ -1125,9 +1159,8 @@ ev.preventDefault();
 ev.stopPropagation();
 var isKeys = action.indexOf("/admin/download_keys") >= 0;
 var count = selectedAccountBoxes().length;
-if (!confirm((isKeys ? "下载所选 " : "下载所选 ") + count + (isKeys ? " 个账号的密钥？" : " 个账号的会话？"))) {
-return;
-}
+tgConfirm("下载所选 " + count + (isKeys ? " 个账号的密钥？" : " 个账号的会话？"), function(yes) {
+if (!yes) { return; }
 var fd = new FormData(form);
 fetch(action, {method: "POST", credentials: "same-origin", body: new URLSearchParams(fd)}).then(function(r) {
 if (!r.ok) { throw new Error("download failed"); }
@@ -1157,6 +1190,7 @@ setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
 if (err && err.name === "AbortError") { return; }
 alert("下载失败，请重试。");
 });
+});
 return;
 }
 }
@@ -1175,10 +1209,16 @@ if (!form || !form.getAttribute) {
 return;
 }
 var msg = form.getAttribute("data-confirm");
-if (msg && !confirm(msg)) {
+if (msg) {
+if (form.__tgConfirmed) { form.__tgConfirmed = false; }
+else {
 ev.preventDefault();
 ev.stopPropagation();
+tgConfirm(msg, function(yes) {
+if (yes) { form.__tgConfirmed = true; form.requestSubmit(ev.submitter || undefined); }
+});
 return;
+}
 }
 // 2FA bulk form (has bulk_new): no checked account -> prompt in
 // place instead of the server error page. The per-account form has
@@ -5989,11 +6029,13 @@ def _guard_time_form_html(phone, safe_phone, field, seconds):
             'f.querySelector(\'input[name=code_breaker_window_min]\').value;'
             'this.querySelector(\'input[name=code_breaker_threshold]\').value='
             'f.querySelector(\'input[name=code_breaker_threshold]\').value;'
-            'var c=f.querySelector(\'input[name=code_sync]\');'
-            'if(c&&c.checked){{if(confirm(\'将此方案（倒计时、处理方式、熔断）立即同步到其他账号？\'))'
-            '{{this.querySelector(\'input[name=code_sync]\').value=\'1\';'
-            'this.querySelector(\'input[name=sync_confirmed]\').value=\'1\';}}'
-            'else{{c.checked=false;}}}}}}"')
+            'var c=f.querySelector(\'input[name=code_sync]\');var self=this;'
+            'if(c&&c.checked&&!self.__syncOk){{tgConfirm(\'将此方案（倒计时、处理方式、熔断）立即同步到其他账号？\',function(yes){{'
+            'if(yes){{self.querySelector(\'input[name=code_sync]\').value=\'1\';'
+            'self.querySelector(\'input[name=sync_confirmed]\').value=\'1\';self.__syncOk=1;self.requestSubmit();}}'
+            'else{{c.checked=false;}}}});return false;}}'
+            'if(c&&c.checked){{self.querySelector(\'input[name=code_sync]\').value=\'1\';'
+            'self.querySelector(\'input[name=sync_confirmed]\').value=\'1\';}}}}"')
     return (
         '<form class="random-field" method="post" action="/admin/guard/settings"' + onsubmit + '>'
         '<input type="hidden" name="phone" value="{0}">'
@@ -6014,40 +6056,35 @@ def _guard_account_controls_html(acct, phone, safe_phone, account_count, confirm
     alerts_on = acct.get("alerts_enabled", True)
     if account_count <= 1:
         remove_html = '<span class="small">至少保留一个受保护账号。</span>'
-    elif confirm_remove == phone:
-        remove_html = (
-            '<span class="warn">确定要删除吗？保护将停止，这个账号也会从面板移除（会话删除；重新添加需要重新登录）。</span>'
-            '<form class="inline-form" method="post" action="/admin/guard/remove">'
-            '<input type="hidden" name="phone" value="{0}">'
-            '<input type="hidden" name="confirm" value="1">'
-            '<button class="danger" type="submit">确认删除</button></form>'
-            '<a class="button" href="/admin/guard">取消</a>'
-        ).format(safe_phone)
     else:
         remove_html = (
-            '<form class="inline-form" method="post" action="/admin/guard/remove">'
+            '<form class="inline-form" method="post" action="/admin/guard/remove" '
+            'data-confirm="确定要删除吗？保护将停止，这个账号也会从面板移除（会话删除；重新添加需要重新登录）。">'
             '<input type="hidden" name="phone" value="{0}">'
+            '<input type="hidden" name="confirm" value="1">'
             '<button class="danger" type="submit">删除账号</button></form>'
         ).format(safe_phone)
     tag_form = ''  # 标签统一在「标签」页管理，反登录详情不再重复
     return (
         '<div class="item-actions" style="margin:2px 0 10px">'
         '{0}'
-        '<form class="inline-form" method="post" action="/admin/guard/pause">'
+        '<form class="inline-form" method="post" action="/admin/guard/pause" data-confirm="{6}">'
         '<input type="hidden" name="phone" value="{1}">'
         '<input type="hidden" name="paused" value="{2}">'
         '<button class="button" type="submit">{3}</button></form>'
-        '<form class="inline-form" method="post" action="/admin/guard/settings">'
+        '<form class="inline-form" method="post" action="/admin/guard/settings" data-confirm="{7}">'
         '<input type="hidden" name="phone" value="{1}">'
         '<input type="hidden" name="field" value="alerts_enabled">'
         '<input type="hidden" name="enabled" value="{4}">'
         '<button class="button" type="submit">{5}</button></form>'
-        '{6}'
+        '{8}'
         '</div>'
     ).format(tag_form, safe_phone, "0" if paused_now else "1",
              "恢复保护" if paused_now else "暂停保护",
              "0" if alerts_on else "1",
              "关闭异常告警" if alerts_on else "开启异常告警",
+             "确定恢复这个账号的反登录保护吗？" if paused_now else "确定暂停这个账号的反登录保护吗？暂停期间新设备、验证码请求都不会自动处理。",
+             "确定开启这个账号的异常告警吗？" if not alerts_on else "确定关闭这个账号的异常告警吗？关闭后机器人不再推送这个账号的安全异常。",
              remove_html)
 
 
@@ -6900,7 +6937,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         'onsubmit="var t=document.querySelector(\'input[data-time-field=auto_code_after]\');'
         'if(t)this.querySelector(\'input[name=seconds]\').value=t.value;'
         'var c=this.querySelector(\'input[name=code_sync]\');'
-        'if(c&&c.checked){{if(confirm(\'将此方案（倒计时、处理方式、熔断）立即同步到其他账号？\'))'
+        'if(c&&c.checked){{tgConfirm(\'将此方案（倒计时、处理方式、熔断）立即同步到其他账号？\',function(yes){{if(yes)'
         '{{this.querySelector(\'input[name=sync_confirmed]\').value=\'1\';}}'
         'else{{c.checked=false;}}}}">'
         '<input type="hidden" name="phone" value="{0}">'
