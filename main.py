@@ -827,7 +827,17 @@ BANNED_EXCEPTION_NAMES = {
 COMMON_STYLE = """
 :root{color-scheme:light dark;--bg:#f5f7fb;--panel:#ffffff;--panel2:#f1f4f8;--input:#ffffff;--text:#151922;--muted:#687386;--line:#dce2ea;--accent:#3478f6;--danger:#d94b5b;--success:#1aa56b;--sidebar:#ffffff;--warn:#b26a00}
 @media(prefers-color-scheme:dark){:root{--bg:#0b0d12;--panel:#121722;--panel2:#181e2b;--input:#0e121b;--text:#f4f7fb;--muted:#9099aa;--line:#293143;--accent:#6ea8fe;--danger:#ff6b6b;--success:#48d597;--sidebar:#0e1118;--warn:#ffb454}}
-*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr;align-content:start}.sidebar{position:static;height:auto;align-self:start;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}.authz-add-form>.authz-add-tgid{grid-column:1/-1}.authz-add-form>.authz-scope{width:auto}.authz-add-form>.authz-add-btn{grid-column:1/-1;width:100%}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
+*{box-sizing:border-box}html,body{margin:0;padding:0;min-height:100%;overscroll-behavior-x:none;background:var(--bg);color:var(--text);font-family:Inter,system-ui,-apple-system,"Segoe UI",Arial,sans-serif}body{min-height:100vh}body:not(.admin){padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px))}body.admin{padding:0;padding-top:max(env(safe-area-inset-top,0px),var(--tg-safe-area-inset-top,0px),var(--tg-content-safe-area-inset-top,0px));display:block}.container{width:100%;max-width:460px;margin:0 auto;padding:24px}.container.wide{max-width:none;padding:0}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px}h1{font-size:22px;margin:0 0 20px}h2{font-size:15px;margin:0 0 14px}.label{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:var(--muted);margin:0 0 7px;font-weight:700}.value{border:1px solid var(--line);background:var(--panel2);border-radius:10px;padding:11px;min-height:44px;display:flex;align-items:center;justify-content:center;word-break:break-all;font-family:ui-monospace,monospace}.status{font-size:13px;color:var(--muted);text-align:center;margin:8px 0}.status.error{color:var(--danger);font-weight:700}.status.ok{color:var(--success);font-weight:700}.status.warn{color:var(--warn);font-weight:700}.warn{font-size:12px;color:var(--warn);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 11px;margin:0 0 12px}.actions,.item-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.button,button,input[type="submit"]{appearance:none;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:9px;padding:9px 13px;font-size:13px;font-weight:650;text-decoration:none;cursor:pointer;transition:.15s}.button:hover,button:hover{border-color:var(--accent);transform:translateY(-1px)}.button.primary,button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}.button.danger,button.danger{color:var(--danger);background:transparent;border-color:var(--danger)}.input,input[type="text"],input[type="password"],input[type="file"],input[type="number"],select{width:100%;border:1px solid var(--line);border-radius:9px;padding:10px 11px;font-size:13px;background:var(--input);color:var(--text);margin:0 0 12px}input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}form{margin:0}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.small{font-size:12px;color:var(--muted);word-break:break-all}.inline-form{display:inline-flex}.tag-form{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.tag-form input{margin:0;flex:1;min-width:130px}.row-actions{display:flex;gap:8px;align-items:center}.row-actions input{margin:0;flex:1;min-width:120px}.dashboard{display:block;min-height:100vh}.sidebar{border-right:1px solid var(--line);background:var(--sidebar);padding:22px 14px;position:sticky;top:0;height:100vh}.brand{padding:8px 12px 24px;font-weight:800;font-size:20px;letter-spacing:.08em}.brand small{display:block;color:var(--muted);font-size:10px;letter-spacing:.14em;margin-top:5px}.push-switch{float:right;margin-top:2px}html.tg-mini .push-switch,html.tg-mini .push-label,html.tg-mini .sidebar-bottom{display:none!important}html.nav-collapsed nav.nav,html.nav-collapsed .sidebar-bottom{display:none!important}html.push-on .push-switch .slider{background:var(--success)}html.push-on .push-switch .slider:before{transform:translateX(19px)}.push-label{float:right;margin:3px 8px 0 0;font-size:12px;color:var(--muted);font-weight:600}.nav-label{color:var(--muted);font-size:10px;font-weight:800;letter-spacing:.14em;padding:10px 12px}.nav-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:9px;color:var(--muted);text-decoration:none;font-size:13px;margin:3px 0}.nav-item.active{background:var(--panel2);color:var(--text)}@media(hover:hover){.nav-item:hover{background:var(--panel2);color:var(--text)}}.sidebar-bottom{position:absolute;bottom:20px;left:14px;right:14px}
+.dock{width:min(80vw,400px);justify-content:space-between;position:fixed;left:50%;transform:translateX(-50%);bottom:calc(2px + env(safe-area-inset-bottom,0px));z-index:90;display:flex;gap:2px;background:color-mix(in srgb,var(--panel) 88%,transparent);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);border-radius:999px;padding:6px;box-shadow:0 12px 34px rgba(0,0,0,.22)}
+.dock a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:64px;padding:7px 10px;border-radius:999px;color:var(--muted);text-decoration:none;font-size:11px;font-weight:650;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.dock a svg{width:22px;height:22px}
+.dock a.active{background:var(--panel2);color:var(--accent)}
+.main{padding-bottom:110px!important}
+.dock-sheet{position:fixed;inset:0;z-index:95;background:rgba(0,0,0,.35);display:flex;align-items:flex-end;justify-content:center}
+.dock-sheet .box{background:var(--panel);width:100%;max-width:460px;border-radius:22px 22px 0 0;padding:18px}
+.dock-sheet h3{margin:0 0 12px;font-size:15px}
+.dock-opt{text-decoration:none;border-bottom:0;display:flex;justify-content:space-between;align-items:center;width:100%;padding:12px;border:0;background:transparent;color:var(--text);font-size:14px;cursor:pointer;box-shadow:none;border-radius:0}
+.main{padding:28px;max-width:1450px;width:100%;margin:0 auto}.topbar{display:flex;justify-content:space-between;align-items:center;margin-bottom:26px}.topbar h1{margin:0;font-size:25px}.subtitle{font-size:13px;color:var(--muted);margin-top:5px}.live{display:flex;align-items:center;gap:8px;color:var(--success);font-size:12px;font-weight:700;flex-shrink:0;white-space:nowrap}.dot{width:8px;height:8px;border-radius:50%;background:var(--success);box-shadow:0 0 12px var(--success)}.stats{display:grid;grid-template-columns:minmax(180px,320px);gap:14px;margin-bottom:18px}.stat{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.stat-value{font-size:28px;font-weight:800;margin-top:8px}.admin-grid{display:grid;grid-template-columns:minmax(320px,1fr) minmax(320px,1fr);gap:16px;margin-bottom:18px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}.panel-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}.panel-title{font-size:15px;font-weight:800}.panel-desc{font-size:12px;color:var(--muted);margin-top:4px}.accounts-head{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.pending-empty{display:flex;align-items:center;justify-content:space-between;gap:10px;width:320px;max-width:100%;border:1px solid var(--line);background:var(--panel);border-radius:14px;padding:12px 16px;margin-bottom:18px}.accounts-list{display:grid;grid-template-columns:1fr;gap:12px}.item{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;word-break:break-all}.item-top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}.item-phone{font-size:16px;font-weight:800}.item-code{font-family:ui-monospace,monospace;background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:9px 10px;margin:13px 0}.account-meta{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:10px 0 14px}.account-meta .small{background:var(--panel2);border-radius:7px;padding:7px}.switch-row{display:flex;align-items:center;justify-content:space-between;gap:12px;border-top:1px solid var(--line);padding-top:13px;margin-top:12px}.switch{position:relative;display:inline-block;width:42px;height:23px}.switch input{opacity:0;width:0;height:0}.slider{position:absolute;inset:0;background:#8b95a7;border-radius:20px;cursor:pointer}.slider:before{content:"";position:absolute;width:17px;height:17px;left:3px;top:3px;background:#fff;border-radius:50%;transition:.2s}.switch input:checked+.slider{background:var(--success)}.switch input:checked+.slider:before{transform:translateX(19px)}@media(max-width:900px){.dashboard{grid-template-columns:1fr;align-content:start}.sidebar{position:static;height:auto;align-self:start;border-right:0;border-bottom:1px solid var(--line);padding:10px 12px;display:block}.brand{padding:5px 10px 10px}.brand small,.nav-label{display:none}.nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.nav-item{white-space:normal;justify-content:center;text-align:center;margin:0;padding:10px 8px}.sidebar-bottom{position:static;margin-top:5px}.sidebar-bottom .nav-item{width:100%}.main{padding:18px}.stats,.admin-grid{grid-template-columns:1fr}.pending-empty{width:100%}.accounts-list{grid-template-columns:1fr}}.form-panel{max-width:900px}.bulk-panel{margin:18px 0}.bulk-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px}.bulk-option{display:flex;align-items:center;gap:9px;border:1px solid var(--line);background:var(--panel2);padding:10px;border-radius:9px;font-size:13px}.bulk-option input{width:auto;margin:0}.bulk-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}@media(max-width:640px){.topbar{align-items:flex-start;gap:10px}.row{grid-template-columns:1fr}.account-meta{grid-template-columns:1fr}.item-top{flex-direction:column}.topbar h1{font-size:21px}}.admin-grid .form-panel{max-width:none}.accounts-toolbar{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center;margin:0 0 16px}.code-filters{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px}.code-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:650;text-decoration:none}.code-chip:hover,.code-chip.active{border-color:var(--text)}.code-chip .n{color:var(--muted)}.accounts-toolbar .button,.accounts-toolbar button,.item-actions .button,.item-actions button,.item-actions .button.danger,.item-actions button.danger,.accounts-toolbar .button.primary,.accounts-toolbar button.primary{background:var(--panel);color:var(--text);border-color:var(--line)}.random-field{display:flex;gap:8px;align-items:stretch;flex-wrap:wrap}.random-field input{box-sizing:border-box;padding:9px 11px}.random-field input[type="number"]{width:96px;margin:0}.item-check{display:flex;align-items:flex-start;gap:12px}.item-check >input{width:auto;margin:6px 0 0}.tag-list,.download-list{display:flex;flex-direction:column;gap:8px}.tag-row{display:grid;grid-template-columns:minmax(140px,240px) minmax(0,1fr);gap:10px;align-items:center;border:1px solid var(--line);background:var(--panel2);border-radius:9px;padding:10px}.tag-row input{margin:0}.select-all-row{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650}.select-all-row input{width:auto;margin:0}@media(max-width:640px){.tag-row{grid-template-columns:1fr}.accounts-toolbar{align-items:flex-start}.row-actions{flex-direction:column;align-items:stretch}}@media(max-width:900px){input,select,textarea{font-size:16px!important}}.dash-accounts-title-row{display:flex;align-items:center;gap:2px}.dash-accounts-title{font-size:15px;font-weight:800;line-height:1}.dash-tool{appearance:none;border:0;background:transparent;color:var(--text);padding:8px 6px;margin:0;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;border-radius:0;box-shadow:none;line-height:0}.dash-tool:hover,.dash-tool:focus,.dash-tool:active{border:0;background:transparent;box-shadow:none;transform:none;outline:none}.dash-tool svg{display:block}.dash-eye-open[hidden],.dash-eye-off[hidden]{display:none!important}.authz-add-form{display:grid;grid-template-columns:1fr 1fr;gap:8px;align-items:start}.authz-add-form>.authz-add-tgid{grid-column:1/-1}.authz-add-form>.authz-scope{width:auto}.authz-add-form>.authz-add-btn{grid-column:1/-1;width:100%}.authz-add-form>input{margin:0;width:100%;min-width:0}.authz-add-form>.button{justify-self:start}.authz-scope{position:relative;width:76px}.authz-scope-btn{width:100%;display:flex;align-items:center;justify-content:center;gap:4px;text-align:center;margin:0;padding:9px 10px}.authz-scope-menu{position:absolute;top:calc(100% + 6px);right:0;width:220px;max-width:80vw;z-index:40;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 12px 32px rgba(0,0,0,.18);padding:6px}.authz-scope-menu[hidden]{display:none!important}.authz-scope-menu.up{top:auto;bottom:calc(100% + 6px);box-shadow:0 -12px 32px rgba(0,0,0,.18)}.authz-scope-option{width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;border:0;background:transparent;color:var(--text);text-align:left;padding:10px;border-radius:8px;font-size:13px;cursor:pointer;box-shadow:none}.authz-scope-option:hover{background:var(--panel2);transform:none;border:0}.authz-scope-check{visibility:hidden;color:var(--accent);font-weight:800}.authz-scope-option[aria-selected="true"] .authz-scope-check{visibility:visible}.dash-account,.guard-account{position:relative;padding-right:52px}.drag-handle{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:38px;height:52px;display:flex;align-items:center;justify-content:center;color:var(--muted);cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;border-radius:10px}.drag-handle:active{cursor:grabbing;color:var(--text)}.drag-handle:focus{outline:none;color:var(--text)}.drag-handle.sync-on{color:var(--accent)}.drag-handle.sync-on:after{content:"";position:absolute;top:7px;right:7px;width:6px;height:6px;border-radius:50%;background:var(--accent)}.dragging{box-shadow:0 14px 34px rgba(0,0,0,.22);opacity:.96}.drag-toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);z-index:99;background:var(--text);color:var(--bg);font-size:13px;font-weight:650;padding:10px 16px;border-radius:999px;box-shadow:0 10px 28px rgba(0,0,0,.25);white-space:nowrap}
 """
 GETCODE_TEMPLATE = ("""<!doctype html>
 <html lang="zh-CN">
@@ -838,7 +848,7 @@ GETCODE_TEMPLATE = ("""<!doctype html>
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TG JMA">
-<meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style>
+<meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}html.nav-collapsed nav.nav,html.nav-collapsed .sidebar-bottom{display:none!important}html.detail .sidebar{display:none!important}</style><script>try{if(location.search.indexOf("account=")>=0)document.documentElement.classList.add("detail");var ck=document.cookie;if(localStorage.getItem("tgNavCollapsed")==="1"||ck.indexOf("tgNavCollapsed=1")>=0)document.documentElement.classList.add("nav-collapsed");if(localStorage.getItem("tgPushOn")==="1"||ck.indexOf("tgPushOn=1")>=0)document.documentElement.classList.add("push-on");if(sessionStorage.getItem("tgMini")==="1")document.documentElement.classList.add("tg-mini")}catch(e){}</script>
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3">
 <link rel="icon" type="image/png" href="/icon-192.png?v=3">
 <link rel="manifest" href="/manifest.webmanifest?v=3">
@@ -891,7 +901,63 @@ __BODY__
 <script>(function(){try{if(sessionStorage.getItem("tgMini")!=="1")return}catch(e){return}function ap(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<120)top=120;document.body.style.paddingTop=top+"px";}function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;try{if(!(history.state&&typeof history.state.tgD==="number"))history.replaceState({tgD:0},"",location.href);}catch(e){}ap();try{tg.onEvent("viewportChanged",ap);}catch(e){}}var s=document.createElement("script");s.src="https://telegram.org/js/telegram-web-app.js";s.onload=init;document.head.appendChild(s);})();</script></body>
 </html>
 """)
-ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><aside class="sidebar"><div class="brand">TGAPI<button type="button" id="nav-toggle" aria-label="展开或收起菜单" style="border:0;background:transparent;box-shadow:none;padding:8px 6px;margin:0;cursor:pointer;color:var(--text);font-size:14px;line-height:1;vertical-align:middle;line-height:0"><svg id="nav-chev" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="transition:transform .15s"><polyline points="6 9 12 15 18 9"></polyline></svg></button><small>会话管理面板</small><label class="switch push-switch" title="推送通知"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label><span class="push-label">通知</span></div><div class="nav-label">管理</div><nav class="nav"><a class="nav-item __DASH_ACTIVE__" href="/admin">仪表盘</a><a class="nav-item __ACCOUNTS_ACTIVE__" href="/admin/accounts">账号</a><a class="nav-item __ADD_ACTIVE__" href="/admin/add_account">添加账号</a><a class="nav-item __DOWNLOAD_ACTIVE__" href="/admin/session_download_page">会话下载</a><a class="nav-item __PHONE_ACTIVE__" href="/admin/phone_edit">手机号</a><a class="nav-item __TWOFa_ACTIVE__" href="/admin/twofa_edit">2FA</a><a class="nav-item __TAGS_ACTIVE__" href="/admin/tags">标签</a><a class="nav-item __GUARD_ACTIVE__" href="/admin/guard">反登录</a></nav><div class="sidebar-bottom"><a class="nav-item" href="/admin/logout">退出登录</a></div></aside><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0")}catch(e){}ap(c);});})();</script></body></html>"""
+ADMIN_TEMPLATE = """<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="TG JMA"><meta name="theme-color" content="#0b0d12"><meta name="color-scheme" content="light dark"><style>html{background:#f5f7fb;color-scheme:light dark}@media(prefers-color-scheme:dark){html{background:#0b0d12}}</style><link rel="apple-touch-icon" href="/apple-touch-icon.png?v=3"><link rel="icon" type="image/png" href="/icon-192.png?v=3"><link rel="manifest" href="/manifest.webmanifest?v=3"><title>__TITLE__ · TGAPI</title><style>__STYLE__</style>__NAV_BACK__</head><body class="admin"><div class="dashboard"><main class="main">__CONTENT__</main></div>__SCRIPT__<script>(function(){function ap(c){document.documentElement.classList.toggle("nav-collapsed",!!c);var n=document.querySelector("nav.nav"),b=document.querySelector(".sidebar-bottom"),t=document.getElementById("nav-toggle");if(n)n.style.display=c?"none":"";if(b){var mini=false;try{mini=sessionStorage.getItem("tgMini")==="1"}catch(e){}b.style.display=(c||mini)?"none":"";}var ch=document.getElementById("nav-chev");if(ch)ch.style.transform=c?"":"rotate(180deg)";}var c=false;try{c=localStorage.getItem("tgNavCollapsed")==="1"}catch(e){}ap(c);var t=document.getElementById("nav-toggle");if(t)t.addEventListener("click",function(){c=!c;try{localStorage.setItem("tgNavCollapsed",c?"1":"0");document.cookie="tgNavCollapsed="+(c?"1":"0")+";path=/;max-age=31536000"}catch(e){}ap(c);});})();</script>
+<script>
+(function(){
+var PAGES={dash:["仪表盘","/admin",'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'],accounts:["账号","/admin/accounts",'<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/>'],add:["添加账号","/admin/add_account",'<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'],download:["会话下载","/admin/session_download_page",'<path d="M12 4v11m0 0l-4-4m4 4l4-4"/><path d="M5 20h14"/>'],phone:["手机号","/admin/phone_edit",'<rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/>'],twofa:["2FA","/admin/twofa_edit",'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>'],tags:["标签","/admin/tags",'<path d="M4 4h7l9 9-7 7-9-9z"/><circle cx="8" cy="8" r="1.5"/>'],guard:["反登录","/admin/guard",'<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/>'],settings:["设置","/admin/settings",'<circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/>']};
+function load(){try{var a=JSON.parse(localStorage.getItem("tgDock")||"null");if(Array.isArray(a)&&a.length===4&&a.indexOf("settings")>=0)return a}catch(e){}return["dash","accounts","guard","settings"]}
+function save(a){try{localStorage.setItem("tgDock",JSON.stringify(a))}catch(e){}}
+var dock=document.createElement("nav");dock.className="dock";
+function render(){
+ var items=load();dock.innerHTML="";
+ items.forEach(function(k,i){
+  var p=PAGES[k];if(!p)return;
+  var a=document.createElement("a");a.href=p[1];a.setAttribute("onclick","location.href=this.href;return false");
+  if(location.pathname===p[1])a.className="active";
+  a.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'+p[2]+'</svg><span>'+p[0]+'</span>';
+  var timer=null;
+  a.addEventListener("touchstart",function(){timer=setTimeout(function(){customize(i)},550)},{passive:true});
+  a.addEventListener("touchend",function(){clearTimeout(timer)});
+  a.addEventListener("touchmove",function(){clearTimeout(timer)},{passive:true});
+  a.addEventListener("contextmenu",function(e){e.preventDefault();customize(i)});
+  dock.appendChild(a);
+ });
+}
+function customize(idx){
+ var items=load();var cur=items[idx];
+ var sheet=document.createElement("div");sheet.className="dock-sheet";
+ var html='<div class="box"><h3>自定义 Dock 栏</h3>';
+ Object.keys(PAGES).forEach(function(k){
+  var used=items.indexOf(k)>=0;
+  html+='<button class="dock-opt" data-k="'+k+'"><span>'+PAGES[k][0]+'</span><span>'+(k===cur?"当前":used?"已在栏里":"")+'</span></button>';
+ });
+ html+='<button class="dock-opt" data-k="__close"><span>取消</span></button></div>';
+ sheet.innerHTML=html;
+ sheet.addEventListener("click",function(e){
+  if(e.target===sheet){sheet.remove();return}
+  var b=e.target.closest(".dock-opt");if(!b)return;
+  var k=b.getAttribute("data-k");
+  if(k==="__close"){sheet.remove();return}
+  if(cur==="settings"&&k!=="settings"){
+    var j=items.indexOf(k);
+    if(j>=0){items[j]="settings";items[idx]=k}
+    save(items);sheet.remove();render();return;
+  }
+  if(k==="settings"){sheet.remove();return}
+  var j=items.indexOf(k);
+  if(j>=0){items[j]=cur;items[idx]=k}else{items[idx]=k}
+  save(items);sheet.remove();render();
+ });
+ document.body.appendChild(sheet);
+}
+render();document.body.appendChild(dock);
+// hideDockInSettings
+if(location.pathname==="/admin/settings"){var items=load();var hrefs=items.map(function(k){return PAGES[k][1]});document.querySelectorAll(".dock-opt").forEach(function(a){if(hrefs.indexOf(a.getAttribute("href"))>=0)a.style.display="none"})}
+
+setInterval(function(){var as=dock.querySelectorAll("a");for(var i=0;i<as.length;i++){var h=as[i].getAttribute("href");as[i].classList.toggle("active",location.pathname===h)}},400);
+})();
+</script>
+</body></html>"""
 LOGIN_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">账号登录</div><div class="panel-desc">选择 API 平台，输入手机号，然后验证 Telegram 登录验证码。</div></div></div><form method="post" action="/admin/send_code"><div class="row"><div><div class="label">手机号</div><input type="text" name="phone" required></div><div><div class="label">API 平台</div><select class="platform-select" name="platform" onchange="updatePlatformInfo(this)">__PLATFORM_OPTIONS__</select><div class="small platform-info"></div></div></div><div class="row custom-api-fields"><div><div class="label">API_ID</div><input type="text" name="api_id" value="__API_ID_VALUE__" placeholder="自定义 API_ID"></div><div><div class="label">API_HASH</div><input type="text" name="api_hash" value="__API_HASH_VALUE__" placeholder="Custom API_HASH"></div></div>__API_NOTE__<div class="row"><div><div class="label">设备信息</div><select name="device_pool">__DEVICE_POOL_OPTIONS__</select></div><div><div class="label">标签</div><input type="text" name="tag" placeholder="可选"></div></div><div class="actions"><button class="primary" type="submit">发送验证码</button></div></form></section>"""
 IMPORT_PANEL = """<section class="panel form-panel"><div class="panel-head"><div><div class="panel-title">导入会话</div><div class="panel-desc">上传 ZIP 压缩包。每个以手机号命名的文件夹中必须包含一个 .session 文件和一个包含有效 API 凭据与设备信息的 .json 文件。</div></div></div><form method="post" action="/admin/import_session" enctype="multipart/form-data"><div class="label">ZIP 压缩包</div><input type="file" name="session_file" accept=".zip" required><div class="label">标签</div><input type="text" name="tag" placeholder="可选"><div class="actions"><button class="primary" type="submit">上传并导入</button></div></form></section>"""
 ADD_ACCOUNT_CONTENT = """<div class="topbar"><div><h1>添加账号</h1><div class="subtitle">创建本地 Telethon 会话，或导入已有的会话文件夹压缩包。</div></div><div class="live"><span class="dot"></span> 服务器在线</div></div><div class="admin-grid">__LOGIN_PANEL____IMPORT_PANEL__</div>"""
@@ -1004,6 +1070,29 @@ document.body.appendChild(wrap);
 // TG-style confirm: Mini App uses Telegram's native dialog; browser/PWA
 // gets a hand-drawn copy (big radius, grey pill cancel, blue pill ok)
 // instead of Safari's confirm(). Async everywhere: tgConfirm(msg, cb).
+
+function tgAlert(msg) {
+var tg = window.Telegram && Telegram.WebApp;
+var mini = false;
+try { mini = sessionStorage.getItem("tgMini") === "1"; } catch (e) {}
+if (mini && tg && tg.showAlert) { try { tg.showAlert(msg); return; } catch (e) {} }
+var wrap = document.createElement("div");
+wrap.style.cssText = "position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;padding:24px";
+var card = document.createElement("div");
+card.style.cssText = "background:var(--panel);color:var(--text);border-radius:28px;max-width:340px;width:100%;padding:22px;box-shadow:0 18px 50px rgba(0,0,0,.28)";
+var text = document.createElement("div");
+text.style.cssText = "font-size:15px;line-height:1.55;white-space:pre-wrap;word-break:break-word";
+text.textContent = msg;
+var row = document.createElement("div");
+row.style.cssText = "display:flex;justify-content:flex-end;margin-top:20px";
+var ok = document.createElement("button");
+ok.type = "button"; ok.textContent = "关闭";
+ok.style.cssText = "border:0;background:#2481cc;color:#fff;font-weight:700;border-radius:999px;padding:10px 22px;font-size:14px;cursor:pointer;box-shadow:none";
+ok.onclick = function() { wrap.remove(); };
+wrap.onclick = function(e) { if (e.target === wrap) wrap.remove(); };
+row.appendChild(ok); card.appendChild(text); card.appendChild(row); wrap.appendChild(card);
+document.body.appendChild(wrap);
+}
 function tgConfirm(msg, cb) {
 var tg = window.Telegram && Telegram.WebApp;
 var mini = false;
@@ -1052,13 +1141,13 @@ lines.push(key);
 }
 }
 if (!lines.length) {
-alert("请先勾选账号。");
+tgAlert("请先勾选账号。");
 return;
 }
 tgConfirm("复制所选 " + lines.length + " 个账号的密钥？", function(yes) {
 if (!yes) { return; }
 copyText(lines.join("\\n"), function(ok) {
-alert(ok ? "已复制所选账号的密钥。" : "复制失败，请长按手动复制。");
+tgAlert(ok ? "已复制所选账号的密钥。" : "复制失败，请长按手动复制。");
 });
 });
 }
@@ -1070,7 +1159,7 @@ if (!boxes.length) {
 return;
 }
 if (isNaN(n) || n <= 0) {
-alert("请先在「数量」里输入要随机选几个账号。");
+tgAlert("请先在「数量」里输入要随机选几个账号。");
 if (input) { input.focus(); }
 return;
 }
@@ -1132,7 +1221,7 @@ action = form.getAttribute("action") || "";
 // This runs before any confirm/prompt below, so cancelling or an
 // empty selection can never reach the server.
 if (action.indexOf("/admin/kick_all") < 0 && !selectedAccountBoxes().length) {
-alert("请先勾选账号。");
+tgAlert("请先勾选账号。");
 ev.preventDefault();
 ev.stopPropagation();
 return;
@@ -1188,7 +1277,7 @@ setTimeout(function() { URL.revokeObjectURL(url); }, 4000);
 });
 }).catch(function(err) {
 if (err && err.name === "AbortError") { return; }
-alert("下载失败，请重试。");
+tgAlert("下载失败，请重试。");
 });
 });
 return;
@@ -1226,7 +1315,7 @@ return;
 if ((form.getAttribute("action") || "").indexOf("/admin/save_twofa") >= 0
 && form.querySelector('input[name="bulk_new"]')
 && !form.querySelector('input[name="twofa_ids"]:checked')) {
-alert("请先勾选账号。");
+tgAlert("请先勾选账号。");
 ev.preventDefault();
 ev.stopPropagation();
 }
@@ -2596,6 +2685,8 @@ function pushButtons(sub) {
   if (dis) dis.style.display = sub ? "" : "none";
   const sw = document.getElementById("push-switch");
   if (sw) sw.checked = !!sub;
+  try { localStorage.setItem("tgPushOn", sub ? "1" : "0"); document.cookie = "tgPushOn=" + (sub ? "1" : "0") + ";path=/;max-age=31536000"; } catch (e) {}
+  document.documentElement.classList.toggle("push-on", !!sub);
 }
 async function togglePushSwitch(el) {
   if (el.checked) { await enablePush(el); } else { await disablePush(el); }
@@ -2637,15 +2728,15 @@ async function pushState() {
 }
 async function enablePush(btn) {
   if (!("serviceWorker" in navigator) || !("PushManager" in window)) {
-    alert("当前浏览器不支持推送通知。");
+    tgAlert("当前浏览器不支持推送通知。");
     return;
   }
   const key = await pushVapidKey();
-  if (!key) { alert("获取推送密钥失败，请重试。"); return; }
+  if (!key) { tgAlert("获取推送密钥失败，请重试。"); return; }
   const perm = await Notification.requestPermission();
   if (perm !== "granted") {
     await pushState();
-    alert("需要允许通知才能开启推送。");
+    tgAlert("需要允许通知才能开启推送。");
     return;
   }
   if (btn) btn.disabled = true;
@@ -2656,7 +2747,7 @@ async function enablePush(btn) {
     const j = await r.json();
     if (!j.ok) throw new Error("subscribe failed");
     await pushState();
-  } catch (e) { alert("开启推送失败，请重试。"); }
+  } catch (e) { tgAlert("开启推送失败，请重试。"); }
   if (btn) btn.disabled = false;
 }
 async function disablePush(btn) {
@@ -2668,7 +2759,7 @@ async function disablePush(btn) {
       await sub.unsubscribe();
     }
     await pushState();
-  } catch (e) { alert("关闭推送失败，请重试。"); }
+  } catch (e) { tgAlert("关闭推送失败，请重试。"); }
 }
 if ("serviceWorker" in navigator) { navigator.serviceWorker.register("/sw.js").catch(function () {}); }
 document.addEventListener("DOMContentLoaded", pushState);
@@ -2677,7 +2768,7 @@ document.addEventListener("DOMContentLoaded", pushState);
 
 GUARD_SCROLL_SCRIPT = """<script>
 (function(){function save(e){var f=e&&e.target;if(f&&f.action&&f.action.indexOf("/admin/guard/decision")>=0)return;try{sessionStorage.setItem("guardScrollY",String(window.scrollY));}catch(e){}}
-function restore(e){try{var y=sessionStorage.getItem("guardScrollY");if(y===null)return;sessionStorage.removeItem("guardScrollY");if(e&&e.persisted)return;window.scrollTo(0,parseInt(y,10)||0);}catch(err){}}
+function restore(e){try{if(location.search.indexOf("account=")>=0)return;var y=sessionStorage.getItem("guardScrollY");if(y===null)return;sessionStorage.removeItem("guardScrollY");if(e&&e.persisted)return;window.scrollTo(0,parseInt(y,10)||0);}catch(err){}}
 window.addEventListener("submit",save);
 window.addEventListener("click",function(e){var a=e.target&&e.target.closest?e.target.closest("a"):null;if(a&&a.href&&a.href.indexOf("/admin/guard?account=")>=0){try{sessionStorage.setItem("guardScrollY",String(window.scrollY));}catch(err){}}});
 window.addEventListener("pageshow",restore);})();
@@ -2714,14 +2805,13 @@ history.replaceState({d:d},"");
 function go(u){
 if(!mine(u)){location.replace(u.href);return;}
 var t=lv(u);
-if(t===1){location.replace(u.href);return;} // dashboard is the base: direct replace, no step-back
-
-if(t>c){put(NEXT,{d:d+1,t:Date.now()});location.assign(u.href);return;}      // 更深:push
+if(t===1){location.replace(u.href);return;}
+if(t>c){put(NEXT,{d:d+1,t:Date.now()});location.assign(u.href);return;}
 var slot=Math.min(t-1,d);
-if(!STRICT&&t>1)slot=d;                                                        // 非严格:就地替换
+if(!STRICT&&t>1)slot=d;
 var k=d-slot;
-if(!k){put(NEXT,{d:slot,t:Date.now()});location.replace(u.href);return;}      // 同级:replace
-put(PEND,{u:u.href,slot:slot,t:Date.now()});history.go(-k);}                   // 更浅:先回退,再替换
+if(!k){put(NEXT,{d:slot,t:Date.now()});location.replace(u.href);return;}
+put(PEND,{u:u.href,slot:slot,t:Date.now()});history.go(-k);}
 function pend(fresh){
 var p=null;try{p=JSON.parse(sessionStorage.getItem(PEND));}catch(e){}
 if(!p)return;
@@ -2739,6 +2829,7 @@ window.addEventListener("pageshow",function(e){if(e.persisted)pend(false);}); //
 window.addEventListener("click",function(e){
 if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;
 var a=e.target.closest&&e.target.closest("a[href]");
+if(a&&a.closest(".dock,.dock-opt"))return;
 if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self")||a.getAttribute("href").charAt(0)==="#")return;
 var u=new URL(a.href);
 if(!mine(u)||u.hash)return;
@@ -2781,7 +2872,7 @@ var y=window.scrollY||0;
 fetch(u.href,{method:"POST",credentials:"same-origin",
 body:(f.getAttribute("enctype")||"").indexOf("multipart")>=0?fd:new URLSearchParams(fd)})
 .then(function(r){var target=r.url||location.href;
-if(!r.ok&&!r.redirected){busy=false;alert("Request failed ("+r.status+")");return;}
+if(!r.ok&&!r.redirected){busy=false;tgAlert("Request failed ("+r.status+")");return;}
 return r.text().then(function(h){busy=false;
 var t=new URL(target,location.href);
 // Redirect to a different level (e.g. delete -> list): real nav keeps
@@ -2789,7 +2880,7 @@ var t=new URL(target,location.href);
 if(lv(t)!==c){go(t);return;}
 c=lv(t);
 if(!morphSwap(h,target,y,pageKey(t)===pageKey(new URL(location.href))))go(t);});})
-.catch(function(){busy=false;alert("Network error");});
+.catch(function(){busy=false;tgAlert("Network error");});
 return true;}
 window.addEventListener("submit",function(e){if(!e.defaultPrevented&&send(e.target,e.submitter))e.preventDefault();});
 ["touchstart","mousedown"].forEach(function(ev){document.addEventListener(ev,function(e){if(!e.target.closest("input,select,textarea,button,a,label")){if(document.activeElement)document.activeElement.blur();}},{passive:true});});
@@ -2828,15 +2919,15 @@ function tgReauth(u){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initDa
 // blocks never overlap the new page for a frame.
 function tgMorph(cm,nm){var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);if(co.length!==no.length){cm.innerHTML=nm.innerHTML;return;}for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
 function tgPageKey(u){try{var x=new URL(u,location.href);return x.pathname+"?"+(x.pathname==="/admin/guard"?(x.searchParams.get("account")||""):"")}catch(e){return u}}
-function tgSwap(html,u,keepY,morph){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";if(morph)tgMorph(cm,nm);else cm.innerHTML=nm.innerHTML;var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
+function tgSwap(html,u,keepY,morph){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";cm.style.visibility="hidden";if(morph)tgMorph(cm,nm);else cm.innerHTML=nm.innerHTML;requestAnimationFrame(function(){requestAnimationFrame(function(){cm.style.visibility=""})});var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
 function tgFetch(u,keepY,after){window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text().then(function(html){return{html:html,url:r.url||u};});}).then(function(res){if(gen!==window.__tgMiniGen)return;try{history.replaceState({tgSentinel:1},"",res.url)}catch(e){}if(tgSwap(res.html,res.url,keepY,false)&&after)after(res.url);}).catch(function(){location.assign(u);});}
 function tgNav(u,keepY,mode){if(mode==="push"){var st=tgStack();if(st.length&&st[st.length-1].u===location.href)st.pop();st.push({u:location.href,y:window.scrollY||0});tgSetStack(st);}tgFetch(u,keepY||0);}
 function tgBack(){var st=tgStack();var prev=st.pop();tgSetStack(st);if(prev&&prev.u!==location.href){tgFetch(prev.u,prev.y||0);return;}var p=parentUrl();if(p)tgFetch(p,0);else tgUpdateBack();}
 window.addEventListener("popstate",function(){tgSentinel();tgBack();});
 window.addEventListener("submit",function(e){var f=e.target;if(!f||e.defaultPrevented)return;var act=(e.submitter&&e.submitter.getAttribute("formaction"))||f.getAttribute("action")||"";if(act.indexOf("/admin/")!==0)return;if(act.indexOf("/admin/download_keys")===0||act.indexOf("/admin/download_sessions_zip")===0)return;if((f.getAttribute("method")||"get").toLowerCase()!=="post")return;e.preventDefault();var y=window.scrollY||0;var fd=new FormData(f);if(e.submitter&&e.submitter.name)fd.append(e.submitter.name,e.submitter.value);var mp=(f.getAttribute("enctype")||"").indexOf("multipart")>=0;window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(act,{method:"POST",credentials:"same-origin",body:mp?fd:new URLSearchParams(fd)}).then(function(r){return r.text().then(function(html){if(gen!==window.__tgMiniGen)return;var target=r.url||location.href;try{history.replaceState({tgSentinel:1},"",target);}catch(e){}if(!tgSwap(html,target,y,tgPageKey(target)===tgPageKey(location.href)))tgFetch(target,y);});}).catch(function(){f.submit();});});
-window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();if(p==="/admin"){tgSetStack([]);tgNav(u.href,0,"replace");}else tgNav(u.href,0,"push");});
+window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(a&&a.closest(".dock,.dock-opt"))return;if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();if(p==="/admin"){tgSetStack([]);tgNav(u.href,0,"replace");}else tgNav(u.href,0,"push");});
 function parentUrl(){var u=new URL(location.href);var p=u.pathname.replace(/[/]+$/,"");if(p==="/admin")return null;var seg=p.split("/");var detail=seg.length>3||(p==="/admin/guard"&&u.searchParams.has("account"));if(detail){if(p==="/admin/guard")return u.origin+"/admin/guard";return u.origin+"/"+seg.slice(1,3).join("/")}return u.origin+"/admin"}
-function tgHidePush(){var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
+function tgHidePush(){document.documentElement.classList.add("tg-mini");var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
 function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;tgSentinel();
 try{tg.ready()}catch(e){}
 try{tg.expand()}catch(e){}
@@ -3098,7 +3189,7 @@ document.addEventListener("click",function(e){
   wrap.querySelectorAll("input[type=checkbox]").forEach(function(cb){
     cb.addEventListener("change",function(){
       var n=wrap.querySelectorAll("input[type=checkbox]:checked").length;
-      if(n>3){cb.checked=false;alert("最多选 3 个。");}
+      if(n>3){cb.checked=false;tgAlert("最多选 3 个。");}
     });
   });
   wrap.querySelector("#ce-save").addEventListener("click",function(){
@@ -3112,7 +3203,7 @@ document.addEventListener("click",function(e){
       wrap.remove();
       location.href="/admin";
     })
-    .catch(function(){alert("保存失败，请重试。");});
+    .catch(function(){tgAlert("保存失败，请重试。");});
   });
 });
 })();</script>"""
@@ -3576,8 +3667,10 @@ def fill_platform_content(content, settings, viewer_tgid=None):
     )
 
 
-def admin_page(title, content, scripts="", active=""):
+def admin_page(title, content, scripts="", active="", hide_sidebar=False):
     html = ADMIN_TEMPLATE
+    if hide_sidebar:
+        html = html.replace('<html lang="zh-CN">', '<html lang="zh-CN" class="detail">', 1)
     html = html.replace("__TITLE__", title)
     html = html.replace("__CONTENT__", content)
     html = html.replace("__NAV_BACK__", NAV_BACK_SCRIPT)
@@ -3998,7 +4091,8 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             "/admin/guard/import",
             "/admin/guard/pending-box",
             "/admin/guard/detail-pending",
-            "/admin/guard/list-rows"
+            "/admin/guard/list-rows",
+            "/admin/settings"
         ):
             if not self._admin_logged_in():
                 self._redirect("/admin/login")
@@ -4094,13 +4188,13 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     '<label class="select-all-row"><input type="checkbox" onchange="toggleAll(this)"> 全选</label>'
                     '<input type="number" id="random-count" min="0" step="1" placeholder="数量">'
                     '<button type="button" onclick="randomSelect()">随机选择</button></div>'
-                    '<div class="actions"><button type="button" onclick="copySelectedKeys()">复制密钥</button>'
-                    '<button type="submit" formaction="/admin/download_keys">下载密钥</button>'
-                    '<button type="submit" formaction="/admin/download_sessions_zip">下载会话</button>'
-                    '<button type="submit" class="danger" formaction="/admin/kick_selected">踢下线</button>'
-                    '<button type="submit" class="danger" formaction="/admin/kick_all">全部踢下线</button>'
-                    '<button type="submit" class="danger" formaction="/admin/revoke_selected">注销</button>'
-                    '<button type="submit" class="danger" formaction="/admin/delete_selected">删除</button></div></div>'
+                    '<div class="actions"><button type="button" onclick="tgConfirm(&quot;确定复制所选账号的密钥吗？&quot;,function(ok){{if(ok)copySelectedKeys()}})">复制密钥</button>'
+                    '<button type="submit" data-confirm="确定下载所选账号的密钥吗？" formaction="/admin/download_keys">下载密钥</button>'
+                    '<button type="submit" data-confirm="确定下载所选账号的会话吗？" formaction="/admin/download_sessions_zip">下载会话</button>'
+                    '<button type="submit" class="danger" data-confirm="确定踢下线所选账号的其他会话吗？" formaction="/admin/kick_selected">踢下线</button>'
+                    '<button type="submit" class="danger" data-confirm="确定踢下线全部账号的其他会话吗？" formaction="/admin/kick_all">全部踢下线</button>'
+                    '<button type="submit" class="danger" data-confirm="确定注销所选账号的面板会话吗？" formaction="/admin/revoke_selected">注销</button>'
+                    '<button type="submit" class="danger" data-confirm="确定删除所选账号及其本地会话文件吗？" formaction="/admin/delete_selected">删除</button></div></div>'
                     '<div class="accounts-toolbar"><div class="tag-form"><input type="text" name="tag" placeholder="为所选账号批量设置标签">'
                     '<button type="submit" formaction="/admin/bulk_tag">设置标签</button></div></div></form>'
                     '<div id="account-items" class="accounts-list">{1}</div>'
@@ -4262,6 +4356,19 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if path == "/admin/guard/list-rows":
                 self._send_html(200, _guard_list_rows_fragment(viewer_tgid=self._viewer_tgid()), no_cache=True)
                 return
+
+            if path == "/admin/settings":
+                content = (
+                    '<div class="topbar"><div><h1>设置</h1><div class="subtitle">通知与账号</div></div></div>'
+                    '<div class="panel"><div class="switch-row" style="border-top:0;margin-top:0;padding-top:0">'
+                    '<div><div style="font-weight:800">推送通知</div><div class="small">新设备、验证码等告警推送到这台设备</div></div>'
+                    '<label class="switch"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label>'
+                    '</div></div>'
+                    '<div class="panel" style="margin-top:16px"><div style="font-weight:800;margin-bottom:6px">全部功能</div><a class="dock-opt" href="/admin"><span>仪表盘</span><span>›</span></a><a class="dock-opt" href="/admin/accounts"><span>账号</span><span>›</span></a><a class="dock-opt" href="/admin/add_account"><span>添加账号</span><span>›</span></a><a class="dock-opt" href="/admin/session_download_page"><span>会话下载</span><span>›</span></a><a class="dock-opt" href="/admin/phone_edit"><span>手机号</span><span>›</span></a><a class="dock-opt" href="/admin/twofa_edit"><span>2FA</span><span>›</span></a><a class="dock-opt" href="/admin/tags"><span>标签</span><span>›</span></a><a class="dock-opt" href="/admin/guard"><span>反登录</span><span>›</span></a></div>'
+                    '<div class="panel" style="margin-top:16px"><a class="button danger" href="/admin/logout">退出登录</a></div>'
+                )
+                self._send_html(200, admin_page("设置", content, scripts, "settings"))
+                return
             if path == "/admin/guard":
                 q = parse_qs(urlparse(self.path).query)
                 account = (q.get("account") or [""])[0]
@@ -4270,7 +4377,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 if (q.get("added") or [""])[0]:
                     notice = "已提交添加保护，守护将在下次同步时接管（约 2 分钟内）。"
                 content = guard_page_html(account=account, confirm_remove=confirm_remove, notice=notice, viewer_tgid=self._viewer_tgid())
-                self._send_html(200, admin_page("反登录", content, scripts, "guard"))
+                self._send_html(200, admin_page("反登录", content, scripts, "guard", hide_sidebar=bool(account)))
                 return
             viewer = self._viewer_tgid()
             accounts = _visible_metas(viewer, list_accounts())
@@ -6952,8 +7059,8 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         'fetch(\'/admin/guard/settings\',{{method:\'POST\','
         'headers:{{\'Content-Type\':\'application/x-www-form-urlencoded\'}},'
         'body:\'phone=\'+encodeURIComponent(\'{0}\')+\'&field=code_unsync\'}})'
-        '.then(function(r){{if(!r.ok){{c.checked=true;alert(\'取消同步失败，请重试\');}}}})'
-        '.catch(function(){{c.checked=true;alert(\'取消同步失败，请重试\');}});}}">'
+        '.then(function(r){{if(!r.ok){{c.checked=true;tgAlert(\'取消同步失败，请重试\');}}}})'
+        '.catch(function(){{c.checked=true;tgAlert(\'取消同步失败，请重试\');}});}}">'
         '同步到其他账号</label></div>'
         '<div class="small">倒计时结束（填 0 为紧急状态，验证码一出现立刻执行）自动：</div>'
         '<div style="display:flex;gap:24px;justify-content:center;flex-wrap:wrap;margin:8px 0">'
@@ -6993,7 +7100,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<input type="hidden" name="phone" value="{0}">'
         '<input type="hidden" name="action" value="{1}">'
         '<div class="accounts-head"><div><div class="panel-title">Flood 与持续保护</div></div>'
-        '<button class="button" type="submit" style="white-space:nowrap">{3}</button></div>'
+        "'<button class=\"button\" type=\"submit\" data-confirm=\"{6}\" style=\"white-space:nowrap\">{3}</button></div>'"
         '<div class="small">持续Flood：{5}</div>'
         '<div class="random-field" style="flex-wrap:nowrap;gap:6px;margin-top:8px">'
         '<span class="small" style="white-space:nowrap">每</span>'
@@ -7004,7 +7111,8 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '</div></form>'
     ).format(safe_phone, "off" if sustain else "on", sustain_seconds,
              "关闭持续保护" if sustain else "开启持续保护", sustain_count,
-             html_escape(_guard_sustain_line(sustain)))
+             html_escape(_guard_sustain_line(sustain)),
+             "确定关闭持续保护吗？" if sustain else "确定开启持续保护吗？")
     # Flood probe: in-flight request first, then the last stored
     # result, and 未知 only when no result exists yet.
     probe = acct.get("flood_probe") or {}
