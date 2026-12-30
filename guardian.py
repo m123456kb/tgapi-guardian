@@ -318,7 +318,10 @@ async def _panel_client(phone):
     if CLIENT_PROVIDER is None:
         return None
     try:
-        return await CLIENT_PROVIDER(phone)
+        return await asyncio.wait_for(CLIENT_PROVIDER(phone), timeout=25)
+    except asyncio.TimeoutError:
+        log.warning("[%s] Panel client lookup timed out; will retry next cycle.", phone)
+        raise
     except Exception as exc:  # noqa: BLE001
         log.warning("[%s] Panel client lookup failed: %s", phone, exc)
         return None
