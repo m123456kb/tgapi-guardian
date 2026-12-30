@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.7.14)
+TG Guardian Monitor — merged into the tgapi panel (v0.7.15)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -235,7 +235,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.7.14"
+VERSION = "v0.7.15"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -3975,7 +3975,10 @@ async def ensure_clients(data: dict) -> None:
                 continue  # 正在添加流程中，不抢临时 client
             # 已在 ACCOUNTS 但无会话/未授权（交接竞态后卡死）：每轮重试
             # 面板 client 自愈，否则面板永远显示「没有该账号的会话」。
-            await _heal_adoption(_ex)
+            try:
+                await asyncio.wait_for(_heal_adoption(_ex), timeout=25)
+            except asyncio.TimeoutError:
+                log.warning("[%s] Adoption heal timed out; will retry next cycle.", phone)
             continue
         acct = Acct(phone, str(entry.get("name", "") or ""))
         ACCOUNTS[phone] = acct
@@ -3990,15 +3993,19 @@ async def ensure_clients(data: dict) -> None:
                 continue
             _attach_guardian_handlers(acct, client)
             acct.client = client
-            if await client.is_user_authorized():
+            if await asyncio.wait_for(client.is_user_authorized(), timeout=25):
                 acct.authorized = True
-                me = await client.get_me()
+                me = await asyncio.wait_for(client.get_me(), timeout=25)
                 log.info("[%s] Monitoring via the panel client as %s.", phone, me.username or me.first_name)
             else:
                 log.warning("[%s] Panel client is not authorized; re-add the account in the panel.", phone)
                 if phone not in warned:
                     warned.add(phone)
                     send_bot_alert(f"⚠️ 账号【{acct.label}】面板会话未授权：请在面板重新登录该账号。", acct)
+        except asyncio.TimeoutError:
+            # 单个账号连接卡住不能阻塞其余账号的收养/检查；保留
+            # Acct，下轮走 _heal_adoption 重试。
+            log.warning("[%s] Panel client check timed out; will retry next cycle.", phone)
         except Exception as exc:  # noqa: BLE001
             log.warning("[%s] Failed to resolve the panel client: %s", phone, exc)
             if isinstance(exc, AuthKeyDuplicatedError) and phone not in warned:
@@ -4014,7 +4021,12 @@ async def ensure_clients(data: dict) -> None:
             continue
         if not getattr(_acct, "onboard_tmp_retained", False):
             continue
-        if await _heal_adoption(_acct):
+        try:
+            _healed = await asyncio.wait_for(_heal_adoption(_acct), timeout=25)
+        except asyncio.TimeoutError:
+            _healed = False
+            log.warning("[%s] Adoption heal timed out; will retry next cycle.", _phone)
+        if _healed:
             try:
                 BACKEND.register_account(_phone, _acct.name)
             except Exception as exc:  # noqa: BLE001
