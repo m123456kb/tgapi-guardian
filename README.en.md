@@ -8,7 +8,7 @@ Skip the intro, start here: [ Deployment guide (Fork / own server / AI deploymen
 
 One process does two things: a Telegram login-code panel (receive codes, manage sessions) and TG Guardian anti-login protection (watch your accounts, alert you instantly when someone logs in from elsewhere or abuses your login code, and let you approve, kick, or invalidate the code in one tap). No Cloudflare — everything runs on your own server.
 
-This is the panel edition (v0.8.17).
+This is the panel edition (v0.8.18).
 
 ## What it does
 

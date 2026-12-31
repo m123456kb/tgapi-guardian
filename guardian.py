@@ -1,6 +1,6 @@
 """guardian.py — 反登录守护核心：新设备登录监测、Flood/2FA 保护与处置
 
-TG Guardian Monitor — merged into the tgapi panel (v0.8.17)
+TG Guardian Monitor — merged into the tgapi panel (v0.8.18)
 Author: TG https://t.me/ziixiix
 - v0.6.0-panel.1: MERGED into the tgapi code panel process (step 1). The
   guardian logic now runs as a module inside the panel, on the panel's own
@@ -235,7 +235,7 @@ logging.basicConfig(
 log = logging.getLogger("tg-guardian-mtproto")
 
 
-VERSION = "v0.8.17"
+VERSION = "v0.8.18"
 
 def norm_phone(p) -> str:
     """Digits-only phone. The Worker normalizes phones to digits-only,
@@ -2504,7 +2504,7 @@ async def process_code_events(acct: Acct, data: dict) -> None:
             if not paused and elapsed >= auto_code_after:
                 # Flood 去重在 apply_code_decision 里统一处理
                 # （默认 Flood / 熔断 / 持续三条共用时间戳）。
-                mode = settings.get("code_action") or "flood"
+                mode = settings.get("code_action") or "invalidate"
                 auto = True
                 log.warning("[%s] Code request %s unanswered for %d s; auto action=%s.",
                             acct.phone, event_id, auto_code_after, mode)

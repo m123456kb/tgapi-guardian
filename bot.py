@@ -113,7 +113,7 @@ logger = logging.getLogger(__name__)
 
 VERSION = "1.4.44"
 WAKEUP_TEXT = "⚡ TG Guardian：正在唤醒监控端…"
-DEFAULT_SETTINGS = {"auto_code_after": 300, "auto_revoke_after": 600, "auto_reset_after": 300, "alerts_enabled": True, "pause_until": 0, "code_action": "flood", "code_breaker_window_min": 10, "code_breaker_threshold": 3, "code_sync": False}
+DEFAULT_SETTINGS = {"auto_code_after": 300, "auto_revoke_after": 600, "auto_reset_after": 300, "alerts_enabled": True, "pause_until": 0, "code_action": "invalidate", "code_breaker_window_min": 10, "code_breaker_threshold": 3, "code_sync": False}
 SUSTAIN_DEFAULT_MIN = 30
 SUSTAIN_MAX_MIN = 1440
 SUSTAIN_DURATIONS = [30, 60, 360, 720]
