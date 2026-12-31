@@ -1297,7 +1297,7 @@ var form = ev.target;
 if (!form || !form.getAttribute) {
 return;
 }
-var msg = form.getAttribute("data-confirm");
+var msg = (ev.submitter && ev.submitter.getAttribute("data-confirm")) || form.getAttribute("data-confirm");
 if (msg) {
 if (form.__tgConfirmed) { form.__tgConfirmed = false; }
 else {
@@ -2856,7 +2856,7 @@ if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;
 document.title=doc.title;
 try{history.replaceState({d:d},"",url);}catch(e){}
 if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);
-var sc=nm.querySelectorAll("script");
+var sc=doc.querySelectorAll("body script");
 for(var j=0;j<sc.length;j++){var ns=document.createElement("script");ns.textContent=sc[j].textContent;document.body.appendChild(ns);ns.remove();}
 if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}
 return true;}
@@ -2919,7 +2919,7 @@ function tgReauth(u){var tg=window.Telegram&&Telegram.WebApp;var d=tg&&tg.initDa
 // blocks never overlap the new page for a frame.
 function tgMorph(cm,nm){var co=Array.prototype.slice.call(cm.children),no=Array.prototype.slice.call(nm.children);if(co.length!==no.length){cm.innerHTML=nm.innerHTML;return;}for(var i=0;i<no.length;i++){if(co[i].outerHTML!==no[i].outerHTML)co[i].outerHTML=no[i].outerHTML;}}
 function tgPageKey(u){try{var x=new URL(u,location.href);return x.pathname+"?"+(x.pathname==="/admin/guard"?(x.searchParams.get("account")||""):"")}catch(e){return u}}
-function tgSwap(html,u,keepY,morph){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";cm.style.visibility="hidden";if(morph)tgMorph(cm,nm);else cm.innerHTML=nm.innerHTML;requestAnimationFrame(function(){requestAnimationFrame(function(){cm.style.visibility=""})});var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
+function tgSwap(html,u,keepY,morph){var doc=new DOMParser().parseFromString(html,"text/html");var nm=doc.querySelector("main.main"),cm=document.querySelector("main.main");if(!nm||!cm){if(html.indexOf("管理员登录")>=0&&!window.__tgReauthed){window.__tgReauthed=1;tgReauth(u);return false;}location.assign(u);return false;}var y=typeof keepY==="number"?keepY:0;var ae=document.activeElement;var fid=ae&&ae.id?ae.id:"";cm.style.transition="opacity .16s ease";cm.style.opacity="0";setTimeout(function(){if(morph)tgMorph(cm,nm);else cm.innerHTML=nm.innerHTML;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);requestAnimationFrame(function(){cm.style.opacity=""});},170);var nn=doc.querySelector("nav.nav"),cn=document.querySelector("nav.nav");if(nn&&cn&&cn.innerHTML!==nn.innerHTML)cn.innerHTML=nn.innerHTML;document.title=doc.title;if(Math.abs((window.scrollY||0)-y)>1)window.scrollTo(0,y);var sc=nm.querySelectorAll("script");for(var i=0;i<sc.length;i++){var ns=document.createElement("script");ns.textContent=sc[i].textContent;document.body.appendChild(ns);ns.remove();}if(fid){var fe=document.getElementById(fid);if(fe&&document.activeElement!==fe)try{fe.focus({preventScroll:true})}catch(e){}}tgUpdateBack();tgHidePush();return true;}
 function tgFetch(u,keepY,after){window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(u,{credentials:"same-origin",cache:"no-store"}).then(function(r){if(!r.ok)throw new Error("http "+r.status);return r.text().then(function(html){return{html:html,url:r.url||u};});}).then(function(res){if(gen!==window.__tgMiniGen)return;try{history.replaceState({tgSentinel:1},"",res.url)}catch(e){}if(tgSwap(res.html,res.url,keepY,false)&&after)after(res.url);}).catch(function(){location.assign(u);});}
 function tgNav(u,keepY,mode){if(mode==="push"){var st=tgStack();if(st.length&&st[st.length-1].u===location.href)st.pop();st.push({u:location.href,y:window.scrollY||0});tgSetStack(st);}tgFetch(u,keepY||0);}
 function tgBack(){var st=tgStack();var prev=st.pop();tgSetStack(st);if(prev&&prev.u!==location.href){tgFetch(prev.u,prev.y||0);return;}var p=parentUrl();if(p)tgFetch(p,0);else tgUpdateBack();}
@@ -2927,7 +2927,7 @@ window.addEventListener("popstate",function(){tgSentinel();tgBack();});
 window.addEventListener("submit",function(e){var f=e.target;if(!f||e.defaultPrevented)return;var act=(e.submitter&&e.submitter.getAttribute("formaction"))||f.getAttribute("action")||"";if(act.indexOf("/admin/")!==0)return;if(act.indexOf("/admin/download_keys")===0||act.indexOf("/admin/download_sessions_zip")===0)return;if((f.getAttribute("method")||"get").toLowerCase()!=="post")return;e.preventDefault();var y=window.scrollY||0;var fd=new FormData(f);if(e.submitter&&e.submitter.name)fd.append(e.submitter.name,e.submitter.value);var mp=(f.getAttribute("enctype")||"").indexOf("multipart")>=0;window.__tgMiniGen=(window.__tgMiniGen||0)+1;var gen=window.__tgMiniGen;fetch(act,{method:"POST",credentials:"same-origin",body:mp?fd:new URLSearchParams(fd)}).then(function(r){return r.text().then(function(html){if(gen!==window.__tgMiniGen)return;var target=r.url||location.href;try{history.replaceState({tgSentinel:1},"",target);}catch(e){}if(!tgSwap(html,target,y,tgPageKey(target)===tgPageKey(location.href)))tgFetch(target,y);});}).catch(function(){f.submit();});});
 window.addEventListener("click",function(e){if(e.defaultPrevented||e.button||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return;var a=e.target.closest&&e.target.closest("a[href]");if(a&&a.closest(".dock,.dock-opt"))return;if(!a||a.hasAttribute("download")||(a.target&&a.target!=="_self"))return;var h=a.getAttribute("href");if(!h||h.charAt(0)==="#")return;var u;try{u=new URL(a.href)}catch(err){return}if(u.origin!==location.origin)return;var p=u.pathname;if(!(p==="/admin"||p.indexOf("/admin/")===0))return;if(p.indexOf("/admin/log")===0)return;if(u.href===location.href)return;e.preventDefault();if(p==="/admin"){tgSetStack([]);tgNav(u.href,0,"replace");}else tgNav(u.href,0,"push");});
 function parentUrl(){var u=new URL(location.href);var p=u.pathname.replace(/[/]+$/,"");if(p==="/admin")return null;var seg=p.split("/");var detail=seg.length>3||(p==="/admin/guard"&&u.searchParams.has("account"));if(detail){if(p==="/admin/guard")return u.origin+"/admin/guard";return u.origin+"/"+seg.slice(1,3).join("/")}return u.origin+"/admin"}
-function tgHidePush(){document.documentElement.classList.add("tg-mini");var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
+function tgHidePush(){document.documentElement.classList.add("tg-mini");var els=document.querySelectorAll(".push-switch,.push-label,.sidebar-bottom,.push-panel");for(var i=0;i<els.length;i++){els[i].style.display="none";}}function tgApplyChromeColor(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;var c="";try{c=getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()}catch(e){}if(!/^#[0-9a-fA-F]{6}$/.test(c)){try{c=window.matchMedia&&matchMedia("(prefers-color-scheme: dark)").matches?"#0b0d12":"#f5f7fb"}catch(e){c="#f5f7fb"}}try{tg.setHeaderColor(c)}catch(e){}try{if(tg.setBackgroundColor)tg.setBackgroundColor(c)}catch(e){}try{if(tg.setBottomBarColor)tg.setBottomBarColor(c)}catch(e){}}function tgApplySafeArea(){var tg=window.Telegram&&Telegram.WebApp;var top=0;if(tg){try{if(tg.contentSafeAreaInset&&tg.contentSafeAreaInset.top)top=Math.max(top,tg.contentSafeAreaInset.top);}catch(e){}try{if(tg.safeAreaInset&&tg.safeAreaInset.top)top=Math.max(top,tg.safeAreaInset.top);}catch(e){}}if(top<100)top=100;document.body.style.paddingTop=top+"px";}
 function init(){var tg=window.Telegram&&Telegram.WebApp;if(!tg)return;tgSentinel();
 try{tg.ready()}catch(e){}
 try{tg.expand()}catch(e){}
@@ -4295,12 +4295,12 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                     '<form method="post" action="/admin/save_twofa">'
                     '<div class="bulk-list">{0}</div>'
                     '<div class="row"><div><div class="label">勾选账号的新密码</div><input type="password" name="bulk_new" placeholder="留空则跳过批量修改"></div></div>'
-                    '<div class="bulk-actions"><button class="primary" type="submit">应用批量修改</button></div></form></section>'
+                    '<div class="bulk-actions"><button class="primary" type="submit" data-confirm="确定应用批量修改吗？">应用批量修改</button></div></form></section>'
                     '<section class="panel"><div class="panel-head"><div>'
                     '<div class="panel-title">逐个修改</div>'
                     '<div class="panel-desc">填写某一行后点「保存修改」即只修改该账号；点「仅保存到面板」只写入已保存的 2FA，不改 Telegram 密码。</div></div></div>'
                     '<form method="post" action="/admin/save_twofa"><div class="tag-list">{1}</div>'
-                    '<div class="bulk-actions"><button class="primary" type="submit" name="mode" value="change">保存修改</button><button type="submit" name="mode" value="save_only">仅保存到面板</button></div></form></section>'
+                    '<div class="bulk-actions"><button class="primary" type="submit" name="mode" value="change" data-confirm="确定保存修改吗？">保存修改</button><button type="submit" name="mode" value="save_only" data-confirm="确定仅保存到面板吗？">仅保存到面板</button></div></form></section>'
                 ).format(bulk_body, body_rows)
                 self._send_html(200, admin_page("2FA", content, scripts, "twofa"))
                 return
@@ -4360,7 +4360,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if path == "/admin/settings":
                 content = (
                     '<div class="topbar"><div><h1>设置</h1><div class="subtitle">通知与账号</div></div></div>'
-                    '<div class="panel"><div class="switch-row" style="border-top:0;margin-top:0;padding-top:0">'
+                    '<div class="panel push-panel"><div class="switch-row" style="border-top:0;margin-top:0;padding-top:0">'
                     '<div><div style="font-weight:800">推送通知</div><div class="small">新设备、验证码等告警推送到这台设备</div></div>'
                     '<label class="switch"><input type="checkbox" id="push-switch" aria-label="推送通知" onchange="togglePushSwitch(this)"><span class="slider"></span></label>'
                     '</div></div>'
@@ -5572,7 +5572,7 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
                 elif bulk_new and str(account_id) in [str(item) for item in checked]:
                     targets.append((account_id, bulk_new))
             if not targets:
-                self._send_html(200, message_page("错误", "没有目标账号或新密码为空。"))
+                self._redirect("/admin/twofa_edit")
                 return
             if get_first(data, "mode", "") == "save_only":
                 lines = []
@@ -7100,7 +7100,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<input type="hidden" name="phone" value="{0}">'
         '<input type="hidden" name="action" value="{1}">'
         '<div class="accounts-head"><div><div class="panel-title">Flood 与持续保护</div></div>'
-        "'<button class=\"button\" type=\"submit\" data-confirm=\"{6}\" style=\"white-space:nowrap\">{3}</button></div>'"
+        '<button class="button" type="submit" data-confirm="{6}" style="white-space:nowrap">{3}</button></div>'
         '<div class="small">持续Flood：{5}</div>'
         '<div class="random-field" style="flex-wrap:nowrap;gap:6px;margin-top:8px">'
         '<span class="small" style="white-space:nowrap">每</span>'
