@@ -6111,11 +6111,11 @@ def _guard_sustain_line(sustain):
     mode = sustain.get("mode") or "once"
     if mode == "loop":
         line = "已开启，每 {0} 分钟触发一次（循环）".format(minutes)
-        return line + ("<br><span style=\"margin-left:5em\">下次 {0} 触发</span>".format(trigger) if trigger else "")
+        return line + ("<br><span style=\"margin-left:5.5em\">下次 {0} 触发</span>".format(trigger) if trigger else "")
     if mode == "count":
         line = "已开启，每 {0} 分钟触发一次（还剩 {1} 次，共 {2} 次）".format(
             minutes, sustain.get("remaining"), sustain.get("total"))
-        return line + ("<br><span style=\"margin-left:5em\">下次 {0} 触发</span>".format(trigger) if trigger else "")
+        return line + ("<br><span style=\"margin-left:5.5em\">下次 {0} 触发</span>".format(trigger) if trigger else "")
     if trigger:
         return "已开启，{0} 触发（{1} 分钟）".format(trigger, minutes)
     return "已开启（{0} 分钟）".format(minutes)
@@ -6811,7 +6811,7 @@ def _guard_protection_status_html(acct):
                 detail = "、".join(parts) + "待确认，超时会自动处理。"
             elif acct.get("sustain"):
                 line, cls = "持续保护进行中", "status ok"
-                detail = _guard_sustain_line(acct.get("sustain") or {}).replace("<br>","，").replace('<span style="margin-left:5em">','').replace("</span>","")
+                detail = _guard_sustain_line(acct.get("sustain") or {}).replace("<br>","，").replace('<span style="margin-left:5.5em">','').replace("</span>","")
             else:
                 line, cls = "保护正常", "status ok"
                 trigs = [t for t in (acct.get("flood_triggers", []) or [])
@@ -7115,7 +7115,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<input type="hidden" name="action" value="{1}">'
         '<div class="accounts-head"><div><div class="panel-title">Flood 与持续保护</div></div>'
         '<button class="button" type="submit" data-confirm="{6}" style="white-space:nowrap">{3}</button></div>'
-        '<div class="small">持续Flood：{5}</div>'
+        '<div class="small"><b style="color:var(--text)">持续Flood：</b>{5}</div>'
         '<div class="random-field" style="flex-wrap:nowrap;gap:6px;margin-top:8px;align-items:center">'
         '<span class="small" style="white-space:nowrap">每</span>'
         '<input type="text" name="minutes" value="{2}" placeholder="30" style="width:36px;margin:0;padding:4px 6px;text-align:center">'
