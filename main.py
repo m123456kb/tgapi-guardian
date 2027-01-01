@@ -4779,12 +4779,17 @@ fetch('/admin/auth',{method:'POST',headers:{'Content-Type':'application/x-www-fo
             if phone and not _phone_visible_to(self._viewer_tgid(), phone):
                 self._send_html(200, _guard_error_page("操作失败，请重试。", viewer_tgid=self._viewer_tgid()))
                 return
+            notice = "探测失败，请重试。"
             if phone:
                 try:
-                    asyncio.run_coroutine_threadsafe(guardian.probe_flood_now(phone), main_loop)
+                    fut = asyncio.run_coroutine_threadsafe(guardian.probe_flood_now(phone), main_loop)
+                    r = fut.result(timeout=30) or {}
+                    notice = ("探测完成：Flood 已解除，验证码能正常发送。" if r.get("lifted")
+                              else "探测完成：Flood 还在，" + str(r.get("detail") or "验证码请求仍被限制") + "。")
                 except Exception:
                     pass
-            self._redirect("/admin/guard?account=" + quote(phone) if phone else "/admin/guard")
+            dest = "/admin/guard?account=" + quote(phone) if phone else "/admin/guard"
+            self._redirect(dest + ("&" if phone else "?") + "notice=" + quote(notice))
             return
         if path == "/admin/guard/manual-flood":
             phone = get_first(data, "phone", "").strip()
@@ -6791,7 +6796,7 @@ def _guard_protection_status_html(acct):
             if acct.get("sustain"):
                 detail = "持续保护中，一直处于保护状态。"
             else:
-                detail = "正在{0}，预计恢复 {1}。".format(what, rec_at or "未知")
+                detail = "登录已被冻结，预计恢复 {0}。".format(rec_at or "未知")
         else:
             pend_dev = [d for d in (acct.get("pending_devices", []) or [])
                         if (d.get("status") or "pending") == "pending"]
@@ -7191,7 +7196,7 @@ def _guard_account_detail_html(acct, meta_by_phone, account_count, confirm_remov
         '<div class="accounts-head"><div><div class="panel-title">待处理验证码</div></div>{16}</div><div id="guard-pending-codes">{8}</div>{18}'
         '{10}{11}'
         '<div style="display:flex;gap:8px;flex-wrap:wrap">'
-        '<form method="post" action="/admin/guard/probe" style="margin:0">'
+        '<form method="post" action="/admin/guard/probe" style="margin:0" data-confirm="确定要探测 Flood 状态吗？可能会发送一条验证码。">'
         '<input type="hidden" name="phone" value="{12}">'
         '<button class="button" type="submit">探测 Flood</button></form>'
         '<form method="post" action="/admin/guard/manual-flood" style="margin:0" '
